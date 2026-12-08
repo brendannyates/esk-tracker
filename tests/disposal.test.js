@@ -9,7 +9,7 @@ const fill = src.match(/^ *if \(k\.remaining == null && k\.administered[^\n]*$/m
 const part = src.match(/^ *k\.partialOpen = [^\n]*$/m); assert(part, 'partialOpen line');
 const code = ['const esc = s => String(s ?? "");', 'const todaySerial = () => 46000;', 'var S = { tables: { kits: { cols: {} } }, disp: {} };',
   src.slice(a, b), `function kitFlags(k){ ${fill[0]}\n${part[0]}\n return k; }`,
-  'Object.assign(globalThis, { sprayersText, leftKit, leftMsgHTML, dispProvCol, dispObj, kitFlags });'].join('\n');
+  'Object.assign(globalThis, { sprayersText, leftKit, leftMsgHTML, dispObj, kitFlags });'].join('\n');
 const C = {}; vm.createContext(C); vm.runInContext(code, C);
 let n = 0; const t = (name, fn) => { fn(); n++; console.log('ok', name); };
 const kit = o => C.kitFlags(Object.assign({ recv: 84, admin: null, administered: false, disposed: false, remaining: null, mgDisp: null }, o));
@@ -38,15 +38,13 @@ t('leftover disposed: no flag', () => {
   assert.strictEqual(C.leftKit({ adminKit: k }), null);
 });
 t('test kits never flag', () => { const k = kit({ admin: 28, administered: true, test: true }); assert.strictEqual(C.leftKit({ adminKit: k }), null); });
-t('disposal row: method and staff written; provider only when the Inventory has a provider column', () => {
-  C.S.disp = { method: 'Blue Bin', mg: '56', pct: 'Tech A', pm: 'PM A', prov: 'Provider A' };
-  const k = { administered: true, adminRaw: 28 };
-  let o = C.dispObj(k);
+t('disposal row: method, mg, witness in Disposing PCT, practice manager as is', () => {
+  C.S.disp = { method: 'Blue Bin', mg: '56', pct: 'Tech A', pm: 'PM A' };
+  const o = C.dispObj({ administered: true, adminRaw: 28 });
   assert.strictEqual(o.disposalmethod, 'Blue Bin'); assert.strictEqual(o.mgdisposed, 56); assert.strictEqual(o.disposingpct, 'Tech A'); assert.strictEqual(o.practicemanager, 'PM A');
   assert.strictEqual(o.markedfordisposal, 'Yes'); assert.strictEqual(o.administeredmg, undefined, 'the given dose is kept');
-  assert.strictEqual(C.dispProvCol(), null); assert(!('disposingprovider' in o));
-  C.S.tables.kits.cols.disposingprovider = 30; o = C.dispObj(k);
-  assert.strictEqual(o.disposingprovider, 'Provider A');
+  assert.deepStrictEqual(Object.keys(o).sort(), ['dateofdisposal', 'disposalmethod', 'disposingpct', 'markedfordisposal', 'mgdisposed', 'practicemanager']);
+  assert(C.leftMsgHTML({ admin: 28, recv: 84, remaining: 56, id: 'x' }, false).includes('witness (disposing PCT) and practice manager'), 'banner names the witness');
 });
 t('expired unused kit: Administered (mg) says Marked For Disposal', () => {
   assert.strictEqual(C.dispObj({ administered: false, adminRaw: null }).administeredmg, 'Marked For Disposal');

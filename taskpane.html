@@ -5005,9 +5005,9 @@ async function adminSave(){
   CFG.sup = S.adm.sup; saveCfg();   // who you are comes only from the daily pick
   const { out } = changesFor('kits', obj);
   const ok = await write('Recording administration…', () => S.store.update('kits', k.r, S.tables.kits.snap(k.r), out), `Recorded ${S.adm.mg} mg for ${nm(it.a.mrn)}.`);
-  if (ok){ const d = isoOf(S.day); if (S.pull[d]) { delete S.pull[d][it.a.key]; savePull(); } const { tech, sup } = S.adm; const at = fromHHMM(S.adm.at); if (at != null) await visitSet(it.a.key, { adm: at }); closeModal(); render();
+  if (ok){ const d = isoOf(S.day); if (S.pull[d]) { delete S.pull[d][it.a.key]; savePull(); } const { tech } = S.adm; const at = fromHHMM(S.adm.at); if (at != null) await visitSet(it.a.key, { adm: at }); closeModal(); render();
     const nk = S.K.find(x => x.id === k.id);   // less than the whole kit given: dispose of the leftover sprayers and log it now (compliance)
-    if (nk && nk.partialOpen) openDispose(nk.id, { after: true, pct: tech, prov: sup });
+    if (nk && nk.partialOpen) openDispose(nk.id, { after: true, pct: tech });
   }
 }
 
@@ -5576,47 +5576,42 @@ function openKit(id){
 // (function declarations: the board can render before this part of the script has run)
 function sprayersText(mg){ const n = mg / 28; return mg > 0 && Number.isInteger(n) ? `${n} sprayer${n === 1 ? '' : 's'} (${mg} mg)` : `${mg} mg`; }   // each device holds 28 mg
 function leftKit(i){ const k = i?.adminKit; return k && !k.test && k.partialOpen ? k : null; }
-function leftMsgHTML(k, btn){ return `<div class="msg bad"><b>Leftover not disposed.</b> ${esc(k.admin)} mg was given from a ${esc(k.recv)} mg kit. Dispose of the remaining ${sprayersText(k.remaining)} and record it: method, mg, disposing provider and PCT. This is a compliance record.${btn ? ` <button class="btn sm" data-act="dispose" data-id="${esc(k.id)}">Dispose…</button>` : ''}</div>`; }
-// The Inventory has no provider column in the standard layout; any of these headers is used when a clinic adds one.
-function dispProvCol(){ return ['disposingprovider', 'disposingphysician', 'disposingclinician', 'witnessingprovider', 'disposalwitness', 'witness'].find(c => S.tables.kits?.cols[c] != null) || null; }
+function leftMsgHTML(k, btn){ return `<div class="msg bad"><b>Leftover not disposed.</b> ${esc(k.admin)} mg was given from a ${esc(k.recv)} mg kit. Dispose of the remaining ${sprayersText(k.remaining)} and record it: method, mg, witness (disposing PCT) and practice manager. This is a compliance record.${btn ? ` <button class="btn sm" data-act="dispose" data-id="${esc(k.id)}">Dispose…</button>` : ''}</div>`; }
+// The witness is the Disposing PCT column; the practice manager has to be present and is recorded as is.
 function dispObj(k){
   const obj = { markedfordisposal: 'Yes', dateofdisposal: { date: todaySerial() }, disposalmethod: S.disp.method, mgdisposed: +S.disp.mg, disposingpct: S.disp.pct, practicemanager: S.disp.pm };
-  const pc = dispProvCol(); if (pc) obj[pc] = S.disp.prov;
   if (!k.administered && k.adminRaw == null) obj.administeredmg = 'Marked For Disposal';
   return obj;
 }
 function openDispose(id, o = {}){
   const k = S.K.find(x => x.id === id); if (!k) return;
   // no default method: the person disposing has to say how (Blue Bin, Spravato Return, ...)
-  S.disp = { id, method: '', mg: k.remaining ?? k.recv ?? '', pct: o.pct || CFG.me, pm: CFG.pm, prov: o.prov || (k.administered ? k.sup : '') || CFG.sup || '', after: !!o.after };
+  S.disp = { id, method: '', mg: k.remaining ?? k.recv ?? '', pct: o.pct || CFG.me, pm: CFG.pm, after: !!o.after };
   renderDispose();
 }
 function renderDispose(){
   const k = S.K.find(x => x.id === S.disp.id); if (!k) return closeModal();
-  const { out } = changesFor('kits', dispObj(k)); const probs = [], warns = []; const provCol = dispProvCol();
+  const { out } = changesFor('kits', dispObj(k)); const probs = [], warns = [];
   if (!S.disp.method) probs.push('Choose the disposal method.');
   if (!(+S.disp.mg > 0)) probs.push('Enter mg disposed.');
-  if (provCol && !String(S.disp.prov || '').trim()) probs.push('Enter the disposing provider.');
-  if (!S.disp.pct) probs.push('Enter the disposing PCT.'); if (!S.disp.pm) probs.push('Enter the practice manager.');
+  if (!S.disp.pct) probs.push('Enter the witness (disposing PCT).'); if (!S.disp.pm) probs.push('Enter the practice manager who is present.');
   if (k.administered && k.recv > 0 && +S.disp.mg > 0 && k.admin + +S.disp.mg !== k.recv) warns.push(`${k.recv} mg kit − ${k.admin} mg given = ${k.recv - k.admin} mg left; you’re recording ${esc(S.disp.mg)} mg disposed.`);
-  if (!provCol) warns.push('The Inventory tab has no Disposing Provider column, so the provider can’t be saved on the row. Add a column headed “Disposing Provider” to the Inventory table and it will be filled from here.');
   const methods = S.ref.disposalmethod || ['Blue Bin', 'Spravato Return'];
   openModal(`<h2>${S.disp.after ? 'Dispose of the leftover sprayers' : 'Dispose'} — row ${k.r + 3}</h2><div class="muted small">${kitLine(k)}</div>
     ${k.administered && k.partialOpen ? `<div class="msg bad"><b>Required.</b> ${esc(k.admin)} mg was given from a ${esc(k.recv)} mg kit. Dispose of the remaining ${sprayersText(k.remaining)} now and record it below. Until it’s recorded the visit stays flagged.</div>` : ''}
     <div class="form2"><div><label class="lbl" for="dMethod">Disposal method</label><select id="dMethod" class="fld" data-disp="method" required><option value="" ${S.disp.method ? '' : 'selected'}>Choose…</option>${methods.map(v => `<option ${v === S.disp.method ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
       <div><label class="lbl" for="dMg">mg disposed</label><input id="dMg" class="fld" type="number" data-disp="mg" value="${esc(S.disp.mg)}"></div>
-      <div><label class="lbl" for="dProv">Disposing provider</label><input id="dProv" class="fld" data-disp="prov" list="dlDProv" value="${esc(S.disp.prov)}"></div>
-      <div><label class="lbl" for="dPct">Disposing PCT</label><input id="dPct" class="fld" data-disp="pct" list="dlPct" value="${esc(S.disp.pct)}"></div>
-      <div><label class="lbl" for="dPm">Practice manager</label><input id="dPm" class="fld" data-disp="pm" list="dlPm" value="${esc(S.disp.pm)}"></div>
+      <div><label class="lbl" for="dPct">Witness <span class="muted">(Disposing PCT)</span></label><input id="dPct" class="fld" data-disp="pct" list="dlPct" value="${esc(S.disp.pct)}"></div>
+      <div><label class="lbl" for="dPm">Practice manager <span class="muted">(must be present)</span></label><input id="dPm" class="fld" data-disp="pm" list="dlPm" value="${esc(S.disp.pm)}"></div>
       <div><label class="lbl">Date of disposal</label><input class="fld ro" value="${fmtD(todaySerial(), 'full')}" readonly></div></div>
-    ${datalist('dlPct', distinct('kits', 'disposingpct'))}${datalist('dlPm', distinct('kits', 'practicemanager'))}${datalist('dlDProv', [...(provCol ? distinct('kits', provCol) : []), ...distinct('kits', 'supervisingphysician')])}
+    ${datalist('dlPct', distinct('kits', 'disposingpct'))}${datalist('dlPm', distinct('kits', 'practicemanager'))}
     ${probs.map(p => `<div class="msg bad">${p}</div>`).join('')}${warns.map(p => `<div class="msg warn">${p}</div>`).join('')}
     <div class="writes"><b>Will write to Inventory row ${k.r + 3}:</b>${describe('kits', out)}</div>
     <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">${S.disp.after ? 'Not yet' : 'Cancel'}</button><button class="btn primary" data-act="dispSave" ${probs.length ? 'disabled' : ''}>Record disposal</button></div>`);
 }
 async function dispSave(){
   const k = S.K.find(x => x.id === S.disp.id); if (!k) return;
-  if (!S.disp.method || !(+S.disp.mg > 0) || (dispProvCol() && !String(S.disp.prov || '').trim()) || !S.disp.pct || !S.disp.pm) return renderDispose();
+  if (!S.disp.method || !(+S.disp.mg > 0) || !S.disp.pct || !S.disp.pm) return renderDispose();
   const obj = dispObj(k);
   if (!wbHas('pm') && String(S.disp.pm || '').trim()) saveClinic({ pm: String(S.disp.pm).trim() }).catch(e => console.error(e));   // the first practice manager entered becomes the workbook's
   const { out } = changesFor('kits', obj);
