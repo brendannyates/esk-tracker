@@ -27,7 +27,7 @@ t('bay numbers: "4", "Bay 4", " bay 4 " match; 7 and blank do not', () => {
 t('states follow the Today ranks', () => {
   assert.strictEqual(C.bayState(row('a', '1', 'need', 0)).st, 'late');
   assert.strictEqual(C.bayState(row('b', '1', 'need', 1)).st, 'soon');
-  assert.strictEqual(C.bayState(row('c', '1', 'need', 2, { i: { adminKit: null } })).s, 'Dose not given');
+  assert.strictEqual(C.bayState(row('c', '1', 'need', 2, { i: { adminKit: null } })).s, 'Dose not administered');
   assert.strictEqual(C.bayState(row('d', '1', 'need', 3)).s, 'Final vitals due');
   C.fin.add('e'); assert.strictEqual(C.bayState(row('e', '1', 'need', 3)).st, 'ready');
   assert.strictEqual(C.bayState(row('fm', '1', 'chair', 4)).s, 'Final vitals 11:45');
@@ -108,7 +108,7 @@ t('provider panel: vitals lines, then Confirm dose / confirmed / administered', 
   r.v.rechk = [{ bp: '150/95', at: '10:50', why: 'after nifedipine' }];
   h = C.bayProvPanelHTML(b);
   assert(/<b>Zofran 4 mg ODT<\/b> <span class="muted">nausea · ordered 10:20 · waiting for the PCT/.test(h));
-  assert(/<b>Nifedipine 10 mg PO<\/b> <span class="muted">given 10:30 by Pat T/.test(h));
+  assert(/<b>Nifedipine 10 mg PO<\/b> <span class="muted">administered 10:30 by Pat T/.test(h));
   assert(/Recheck<\/span><span><b>BP 150\/95<\/b> <span class="muted">10:50 · after nifedipine/.test(h), 'rechecks show to the provider');
   r.v.out = { at: 720 }; h = C.bayProvPanelHTML(b); assert(!/pvPrn/.test(h) && /Zofran/.test(h), 'discharged: list only');
   delete r.v.out; delete r.v.prnOrd; delete r.v.rechk;
