@@ -300,6 +300,7 @@ details.dayblock>summary.bh::after{content:"▸";margin-left:auto;color:var(--mu
 .chip.bad,.pill.bad,.tag.bad{background:var(--bad-soft);color:var(--bad)}
 .chip.info,.pill.info,.tag.info{background:var(--info-soft);color:var(--info)}
 .chip.acc,.pill.acc,.tag.acc{background:var(--accent-soft);color:var(--accent)}
+.chip.asg,.pill.asg,.tag.asg{background:color-mix(in srgb,#8a4fd0 20%,var(--surface));color:color-mix(in srgb,#8a4fd0 62%,var(--ink))}   /* needs assignment: its own color in light and dark */
 .pill.start{background:#ece4fb;color:#5b3aa8}
 :root[data-theme="dark"] .pill.start{background:#2f2645;color:#c7b3f5}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pill.start{background:#2f2645;color:#c7b3f5}}
@@ -905,7 +906,14 @@ button.doc{cursor:pointer} button.doc:hover{background:color-mix(in srgb,var(--s
 .pg-schedule table.schtab td.acts{overflow-wrap:normal}
 .pg-schedule .actw{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px}
 .pg-schedule .actw .btn{padding:0 10px} .pg-schedule .actw .btn.ghost{padding:0 6px}
-.pg-schedule .c-time{width:11%} .pg-schedule .c-pt{width:12%} .pg-schedule .c-visit{width:17%} .pg-schedule .c-med{width:16%} .pg-schedule .c-thru{width:8%} .pg-schedule .c-act{width:36%}
+.pg-schedule .c-time{width:10%} .pg-schedule .c-pt{width:12%} .pg-schedule .c-visit{width:15%} .pg-schedule .c-med{width:16%} .pg-schedule .c-thru{width:9%} .pg-schedule .c-al{width:6%} .pg-schedule .c-nt{width:11%} .pg-schedule .c-act{width:21%}
+.pg-schedule table.schtab th{padding:0}
+.pg-schedule .thsort{display:inline-flex;align-items:center;gap:4px;min-height:40px;width:100%;padding:0 8px;border:0;background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer;text-align:left;white-space:nowrap}
+.pg-schedule .thsort .sa{color:var(--muted);font-size:11px} .pg-schedule th[aria-sort] .thsort .sa{color:var(--ink)}
+.pg-schedule .thsort{white-space:normal;line-height:1.2;padding-top:6px;padding-bottom:6px} .pg-schedule table.schtab th.th-al{padding-left:0;padding-right:0} .pg-schedule th.th-al .thsort{justify-content:center;gap:2px;padding-left:0;padding-right:0} .pg-schedule th.th-al:not([aria-sort]) .sa{display:none} .pg-schedule table.schtab th{overflow:hidden} .alx{flex:none}
+.alx{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--bad);color:var(--bad-ink);font-size:13px;font-weight:700;line-height:1}
+.pg-schedule td.c-al{text-align:center} .pg-schedule .schnote{font-size:12px;line-height:1.35;color:var(--ink)} .pg-schedule .schnote + .schnote{margin-top:3px}
+.pg-schedule .schnr{display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap} .pg-schedule .pill.phx{margin-left:4px}
 .pg-schedule table.schtab th,.pg-schedule table.schtab td{padding-left:8px;padding-right:8px}
 .pg-schedule table.schtab td[data-l="Time"]{white-space:nowrap}
 .pg-schedule table.t .pt{padding:0;min-height:0;font-weight:600;color:var(--ink);font-size:14px;text-align:left}
@@ -927,6 +935,8 @@ button.doc{cursor:pointer} button.doc:hover{background:color-mix(in srgb,var(--s
 .pg-schedule .cxrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 0}
 @media(max-width:899px){
   .pg-schedule table.schtab{min-width:0;table-layout:auto}
+  .pg-schedule table.schtab td.c-al:empty,.pg-schedule table.schtab td.c-nt:empty{display:none}
+  .pg-schedule table.schtab td.c-al{text-align:left} .pg-schedule table.schtab td.c-nt{display:block}
   .pg-schedule td.acts{text-align:left;white-space:normal;flex-wrap:wrap}
   .pg-schedule .actw{justify-content:flex-start}
   .pg-schedule .schdoc>summary{justify-content:flex-start}
@@ -953,8 +963,8 @@ button.doc{cursor:pointer} button.doc:hover{background:color-mix(in srgb,var(--s
 .pg-inventory .inv-routine .task.done{opacity:.62;padding:6px 0}
 .pg-inventory .inv-routine .task.done:hover{opacity:.9}
 .pg-inventory .inv-routine .task.done>.d,.pg-inventory .inv-routine .task.done>.t{font-size:13px}
-.pg-inventory .inv-secs{flex:1 1 auto}
-.pg-inventory .inv-secs .badge,.pg-inventory .ord-phs .badge,.pg-compliance .seg .badge{margin-left:6px}
+.inv-secs{display:inline-flex;gap:6px;flex-wrap:wrap} .inv-secs .btn[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.inv-secs .badge,.pg-inventory .ord-phs .badge,.pg-compliance .seg .badge{margin-left:6px}
 .pg-inventory .ord-phs{margin:0 0 6px}
 .pg-inventory .ord-meta{margin:4px 2px 12px}
 .pg-inventory .inv-sum{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
@@ -1024,6 +1034,7 @@ button.doc{cursor:pointer} button.doc:hover{background:color-mix(in srgb,var(--s
   .pg-inventory .inv-off{display:none}
   .pg-inventory .inv-wide{display:none}
   .pg-inventory .inv-narrow{display:inline}
+  .pg-inventory .inv-wshead.inv-narrow{display:flex}
   .pg-inventory .inv-wshead{margin-top:6px}
   .pg-inventory .inv-ws > .inv-off + .inv-wshead{margin-top:0}
   .pg-inventory .tiles,.pg-inventory .inv-tilecard .tiles{grid-template-columns:1fr 1fr}
@@ -2909,7 +2920,7 @@ function schedHTML(){
   // The count in the title is one per patient. With nobody left but a list still there (all marked scheduled), the row
   // stays open in green so Undo stays reachable.
   return taskRow({ t: n ? `Needs scheduling · ${n}` : 'Needs scheduling', d: n ? `${schPl(n, 'patient')} not booked far enough ahead · next 7 days` : body ? 'Everyone in the next 7 days is booked ahead or marked scheduled' : 'Everyone seen in the next 7 days is booked ahead',
-    btn: body ? schFold('sched', 'Review', CFG.schedOpen !== false) : '', done: !body, tone: !n && body ? 'ok' : '', id: 'sch:sched', open: CFG.schedOpen !== false, body });
+    btn: body ? schFold('sched', n ? `Review ${n}` : 'Review', false, schBtn('sched')) : '', done: !body, tone: !n && body ? 'ok' : '', id: 'sch:sched', open: false, body });   // the list stays closed until opened
 }
 const DAYNAME = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
 async function savePull(){
@@ -3685,12 +3696,11 @@ function medGo(v, ph, open){
 }
 function invShellHTML(){
   const sec = MED_SECS.some(([k]) => k === S.medSec) ? S.medSec : 'inv'; const open = !!S.medOpen;
-  const tabs = ordTabs(); const nOrd = tabs.reduce((n, x) => n + x.n, 0);
+  const tabs = ordTabs();
   const body = sec === 'inv' ? invSecHTML() : sec === 'order' ? ordSecHTML(tabs) : sec === 'recv' ? receiveHTML() + `<div id="invTransit">${followHTML(followModel())}</div>` : pharmSecHTML();
-  const seg = `<div class="seg inv-secs" role="group" aria-label="Meds sections">${MED_SECS.map(([k, l]) => `<button data-act="medSec" data-v="${k}" aria-pressed="${sec === k}">${l}${k === 'order' && nOrd ? `<span class="badge">${nOrd}</span>` : ''}</button>`).join('')}</div>`;
   return pageCols('m', `<div class="inv-left">${invRoutineHTML(invRoutine(), open ? S.invFocus : '')}</div>`, `<div class="inv-ws">
     <div class="card inv-tilecard${open ? ' inv-off inv-compact' : ''}">${invTilesHTML()}</div>
-    <div class="inv-wshead">${seg}${open ? '<button class="btn sm ghost inv-back inv-narrow" data-act="medBack">Back to Today</button>' : ''}</div>
+    ${open ? '<div class="inv-wshead inv-narrow"><button class="btn sm ghost inv-back" data-act="medBack">Back to Today</button></div>' : ''}
     ${body}</div>`);
 }
 function windowHTML(){ return ''; }
@@ -3713,19 +3723,32 @@ function rangeModel(from, to){
     else if (r.adminKit) r.st = 'done';
     else if (r.pulledKit) r.st = 'pulled';
     else if (!pendingAppt(a)) r.st = 'past';   // before today, or today after its time: never prompt to order
-    else if (inf.pharm === 'BESSE'){ const i = pickBesse(pool, a.mrn, inf.mg, a.date); if (i >= 0){ r.kit = pool.splice(i, 1)[0]; r.st = 'avail'; } else r.st = 'bstock'; }   // Besse is clinic stock, ordered weekly and re-assignable (FIFO): never flagged per visit
+    else if (inf.pharm === 'BESSE'){ const i = pickBesse(pool, a.mrn, inf.mg, a.date); if (i >= 0){ r.kit = pool.splice(i, 1)[0]; r.st = r.kit.mrn ? 'avail' : 'unasg'; } else r.st = 'bstock'; }   // unasg: on hand, but no kit labeled for the patient yet   // Besse is clinic stock, ordered weekly and re-assignable (FIFO): never flagged per visit
     else if (PS(inf.pharm)){ const l = per.get(a.mrn) || []; const i = l.findIndex(k => (!inf.mg || k.recv === inf.mg) && (k.expDate == null || k.expDate >= a.date)); if (i >= 0){ r.kit = l.splice(i, 1)[0]; r.st = 'avail'; } else { const o = open.get(a.mrn) || []; if (o.length){ r.kit = o.shift(); r.st = 'ordered'; } else r.st = 'need'; } }
     else r.st = 'unknown';
     return r;
   });
 }
-const ST_LABEL = { bstock:['','Besse stock'], done:['ok','Given'], pulled:['info','Pulled'], avail:['ok','Kit on hand'], ordered:['info','On order'], need:['bad','Needs med'], off:['','Not active'], past:['warn','Not logged'], unknown:['warn','Pharmacy unknown'], todo:['warn','To pull'], bad:['bad','No kit'] };
+const ST_LABEL = { bstock:['','Besse stock'], done:['ok','Administered'], pulled:['info','Pulled'], avail:['ok','On hand'], unasg:['asg','Needs assignment · On hand'], ordered:['info','On order'], need:['bad','Needs med'], off:['','Not active'], past:['warn','Not logged'], unknown:['warn','Pharmacy unknown'], todo:['warn','To pull'], bad:['bad','No kit'] };
+// Statuses the Alerts filter and the (!) column flag.
+const SCH_ALERT = ['need', 'bad', 'check', 'past', 'unknown', 'unasg'];
+const schAlert = (x, st) => !!x.a.active && SCH_ALERT.includes(st);
+// Standing notes: the add-in's notes for the patient, then the Notes column on the Master Patient Tracker.
+const schNotes = mrn => [...notesFor(mrn).map(n => String(n.t || '').trim()), String(S.byMrn.get(mrn)?.notes ?? '').trim()].filter(Boolean);
+const schMin = x => x.a.date * 1440 + (x.a.time ?? 0);
+// Header sort keys (blank last either way; sortRows keeps the time order for ties)
+const SCH_COLS = { time: x => schMin(x), patient: x => nm(x.a.mrn), visit: x => `${x.a.rendering || '~'}|${String(schMin(x)).padStart(9, '0')}`,
+  med: (x, st) => (ST_LABEL[st(x)] || ['', st(x)])[1], thru: x => x.thru ?? null, alert: (x, st) => schAlert(x, st(x)) ? 0 : 1, notes: x => schNotes(x.a.mrn).join(' ') || null };
+const schSortOf = () => S.schSort && SCH_COLS[S.schSort.c] ? S.schSort : { c: 'time', dir: 1 };
+const schPulledOn = () => !!(S.shared || {}).showPulled;   // Settings › For everyone: Pulled in the status filter
 function filterSort(list, stOf){
+  if (S.fSt === 'need') S.fSt = 'attention';   // "Needs med" is part of Alerts now
+  if (S.fSt === 'pulled' && !schPulledOn()) S.fSt = 'all';
   const q = S.fQ.trim().toLowerCase();
   let out = list.filter(x => (S.fPh === 'all' || x.inf.pharm === S.fPh) && (!q || nm(x.a.mrn).toLowerCase().includes(q) || x.a.mrn.includes(q)));
-  if (S.fSt !== 'all') out = out.filter(x => { const st = stOf(x); return S.fSt === 'attention' ? ['need', 'bad', 'check', 'past', 'unknown'].includes(st) : S.fSt === 'sched' ? x.needsSched && x.a.active : st === S.fSt; });
-  const cmp = { time: (x, y) => x.a.date - y.a.date || (x.a.time ?? 0) - (y.a.time ?? 0), patient: (x, y) => nm(x.a.mrn).localeCompare(nm(y.a.mrn)) || x.a.date - y.a.date, pharmacy: (x, y) => (x.inf.pharm || 'Z').localeCompare(y.inf.pharm || 'Z') || x.a.date - y.a.date || (x.a.time ?? 0) - (y.a.time ?? 0), status: (x, y) => stOf(x).localeCompare(stOf(y)) || x.a.date - y.a.date || (x.a.time ?? 0) - (y.a.time ?? 0) }[S.sortBy];
-  return out.sort(cmp);
+  if (S.fSt !== 'all') out = out.filter(x => { const st = stOf(x); return S.fSt === 'attention' ? SCH_ALERT.includes(st) : S.fSt === 'sched' ? x.needsSched && x.a.active : st === S.fSt; });
+  out.sort((x, y) => schMin(x) - schMin(y));
+  const so = schSortOf(); return sortRows(out, x => SCH_COLS[so.c](x, stOf), so.dir);
 }
 function toolbarHTML(){
   // Schedule filters (S.fQ, S.fPh, S.fSt, S.sortBy). Day and week use the same table, so the status list is the same in both.
@@ -3733,9 +3756,8 @@ function toolbarHTML(){
   return `<div class="schbar">
     <input id="fQ" class="fld" data-input="fQ" placeholder="Find patient or MRN" value="${esc(S.fQ)}" aria-label="Find patient or MRN">
     ${sel('fPh', 'fPh', 'Pharmacy', [['all', 'All pharmacies'], ['BESSE', 'Besse'], ['GENOA', 'Genoa'], ['OTHER', 'Other specialty']])}
-    ${sel('fSt', 'fSt', 'Medication status', [['all', 'All statuses'], ['attention', 'Needs attention'], ['avail', 'Kit on hand'], ['ordered', 'On order'], ['need', 'Needs med'], ['pulled', 'Pulled'], ['done', 'Given'], ['sched', 'Needs scheduling']])}
-    ${sel('sortBy', 'sortBy', 'Sort', [['time', 'Sort: time'], ['patient', 'Sort: patient'], ['pharmacy', 'Sort: pharmacy'], ['status', 'Sort: status']])}
-    ${S.fQ || S.fPh !== 'all' || S.fSt !== 'all' || S.sortBy !== 'time' ? '<button class="btn sm ghost" data-act="fClear">Clear</button>' : ''}</div>`;
+    ${sel('fSt', 'fSt', 'Medication status', [['all', 'All statuses'], ['attention', 'Alerts'], ['avail', 'On hand'], ['unasg', 'Needs assignment'], ['ordered', 'On order'], ...(schPulledOn() ? [['pulled', 'Pulled']] : []), ['done', 'Administered'], ['sched', 'Needs scheduling']])}
+    ${S.fQ || S.fPh !== 'all' || S.fSt !== 'all' || S.schSort ? '<button class="btn sm ghost" data-act="fClear">Clear</button>' : ''}</div>`;
 }
 function weekHTML(){
   // Schedule visit card: day tabs (today + next 3 business days) or the Sunday–Saturday week around S.schDay.
@@ -3745,7 +3767,7 @@ function weekHTML(){
   const live = all.filter(r => !r.a.cancelled), act = live.filter(r => r.a.active), cx = all.filter(r => r.a.cancelled);
   const cnt = st => act.filter(r => r.st === st).length;
   const list = filterSort(live, r => r.st);
-  const groups = []; if (wk && S.sortBy === 'time'){ for (const r of list){ const g = groups[groups.length - 1]; if (g && g.d === r.a.date) g.rows.push(r); else groups.push({ d: r.a.date, rows: [r] }); } } else groups.push({ d: null, rows: list });
+  const so = schSortOf(); const groups = []; if (wk && so.c === 'time'){ for (const r of list){ const g = groups[groups.length - 1]; if (g && g.d === r.a.date) g.rows.push(r); else groups.push({ d: r.a.date, rows: [r] }); } } else groups.push({ d: null, rows: list });
   const docs = new Map(); const itemOf = a => { if (!docs.has(a.date)) docs.set(a.date, todayModel(a.date)); return docs.get(a.date).find(i => i.a.key === a.key); };
   const row = r => { const a = r.a, key = esc(a.key); const [c, l] = ST_LABEL[r.st] || ['', r.st]; const k = r.adminKit || r.pulledKit || r.kit;
     const kd = !a.active ? esc(a.status || '') : k ? (r.st === 'ordered' ? 'ordered ' + fmtD(k.ordered) : 'SN …' + esc(String(k.serial).slice(-5)) + ' · use by ' + fmtD(k.expDate)) : '';
@@ -3756,14 +3778,17 @@ function weekHTML(){
     let docRow = '';
     if (a.active && a.date < T){ const i = itemOf(a); const ds = i && docState(i); if (ds && !ds.done){ const id = 'schdoc:' + a.key;
       docRow = `<details class="schdoc" data-open="${esc(id)}" ${S.open?.[id] ? 'open' : ''}><summary>Paperwork ${ds.n}/${ds.total}</summary>${schDocsHTML(i)}</details>`; } }
-    return `<tr class="${a.active ? '' : 'off'}"><td data-l="Time">${wk && S.sortBy !== 'time' ? `<b>${fmtD(a.date, 'dow')}</b> ` : ''}${fmtT(a.time)}${a.moved && a.origTime != null && a.origTime !== a.time ? `<span class="was">was ${fmtT(a.origTime)}</span>` : ''}</td>
+    return `<tr class="${a.active ? '' : 'off'}"><td data-l="Time">${wk && so.c !== 'time' ? `<b>${fmtD(a.date, 'dow')}</b> ` : ''}${fmtT(a.time)}${a.moved && a.origTime != null && a.origTime !== a.time ? `<span class="was">was ${fmtT(a.origTime)}</span>` : ''}</td>
       <td data-l="Patient"><button class="linkbtn pt" data-act="patient" data-m="${esc(a.mrn)}">${esc(nm(a.mrn))}</button><span class="mrn">${esc(a.mrn)}</span></td>
       <td data-l="Visit"><span class="cv">${a.isStart ? tag('acc', 'Start') : a.isEFU ? 'Follow-up' : esc(a.event)}<span class="kd"><b>${r.inf.mg ?? '?'} mg</b> · ${PH_LABEL[r.inf.pharm]}</span><span class="clin">${a.rendering ? `<span class="pdot" style="background:${provColor(a.rendering)}" aria-hidden="true"></span>${esc(a.rendering)}` : 'Clinician not set'}${a.moved && a.origRendering && a.origRendering !== a.rendering ? ` (was ${esc(a.origRendering)})` : ''}</span></span></td>
-      <td data-l="Medication">${tag(c, l)}${kd ? `<span class="kd">${kd}</span>` : ''}</td>
+      <td data-l="Medication">${tag(c, l)}${r.inf.pharm ? ` <span class="pill phx">${esc(phLabel(r.inf))}</span>` : ''}${kd ? `<span class="kd">${kd}</span>` : ''}</td>
       <td data-l="Booked thru">${a.active ? tag(r.needsSched ? 'warn' : '', r.thru ? fmtD(r.thru) : 'none') : ''}</td>
+      <td data-l="Alert" class="c-al">${schAlert(r, r.st) ? `<span class="alx" role="img" aria-label="Alert: ${esc(l)}" title="${esc(l)}">!</span>` : ''}</td>
+      <td data-l="Notes" class="c-nt">${(() => { const n = schNotes(a.mrn); return n.length ? n.map(t => `<div class="schnote">${esc(t)}</div>`).join('') : ''; })()}</td>
       <td data-l="" class="acts"><div class="actw">${acts.join('')}</div>${docRow}</td></tr>`; };
-  const head = '<thead><tr><th>Time</th><th>Patient</th><th>Visit · clinician</th><th>Medication</th><th>Booked thru</th><th><span class="sr">Actions</span></th></tr></thead>';
-  const cols = '<colgroup><col class="c-time"><col class="c-pt"><col class="c-visit"><col class="c-med"><col class="c-thru"><col class="c-act"></colgroup>';   // same widths in every day group
+  const th = (c, l, lab) => { const on = so.c === c; return `<th${c === 'alert' ? ' class="th-al"' : ''}${on ? ` aria-sort="${so.dir > 0 ? 'ascending' : 'descending'}"` : ''}><button type="button" class="thsort" data-act="schSortBy" data-v="${c}" title="Sort by ${lab || l}"${lab ? ` aria-label="Sort by ${lab}"` : ''}>${l}<span class="sa" aria-hidden="true">${on ? (so.dir > 0 ? '▲' : '▼') : '↕'}</span></button></th>`; };
+  const head = `<thead><tr>${th('time', 'Time')}${th('patient', 'Patient')}${th('visit', 'Visit · clinician')}${th('med', 'Medication')}${th('thru', 'Booked thru')}${th('alert', '<span class="alx" aria-hidden="true">!</span>', 'alerts')}${th('notes', 'Notes')}<th><span class="sr">Actions</span></th></tr></thead>`;
+  const cols = '<colgroup><col class="c-time"><col class="c-pt"><col class="c-visit"><col class="c-med"><col class="c-thru"><col class="c-al"><col class="c-nt"><col class="c-act"></colgroup>';   // same widths in every day group
   const table = rows => `<div class="tw"><table class="t rt schtab">${cols}${head}<tbody>${rows.map(row).join('')}</tbody></table></div>`;
   const tabs = [...new Set([...schTabs(), ...(!wk ? [d0] : [])])].sort((x, y) => x - y);
   const seg = `<div class="seg" role="group" aria-label="Day or week">${tabs.map(d => `<button data-act="gotoDay" data-d="${d}" aria-pressed="${!wk && d === d0}">${d === T ? 'Today' : fmtD(d, 'dow')}</button>`).join('')}<button data-act="range" data-v="week" aria-pressed="${wk}">Week</button></div>`;
@@ -3776,7 +3801,8 @@ function weekHTML(){
   const tiles = wk ? `<div class="tiles">${tile(act.length, 'appointments', '')}${tile(cnt('avail') + cnt('pulled') + cnt('done') + cnt('bstock'), 'med covered', 'ok')}${tile(cnt('ordered'), 'covered by an order', '')}${tile(cnt('need'), 'need a med', 'bad')}${tile(new Set(act.filter(r => r.needsSched).map(r => r.a.mrn)).size, 'need scheduling', 'warn')}</div>` : '';
   const body = list.length ? groups.map(g => `${g.d != null ? `<div class="dayhead"><b>${g.d === T ? 'Today' : DAYNAME[dowOf(g.d)]}</b><span>${fmtD(g.d, 'full')} · ${schPl(g.rows.filter(r => r.a.active).length, 'visit')}</span><span class="grow"></span><button class="btn sm ghost" data-act="gotoDay" data-d="${g.d}" aria-label="Show ${DAYNAME[dowOf(g.d)]} ${fmtD(g.d)}">Day</button></div>` : ''}${table(g.rows)}`).join('')
     : `<div class="empty">${live.length ? 'No appointments match the filters.' : wk ? 'No appointments this week.' : 'No appointments on this day.'}</div>`;
-  return `<section class="card schv"><div class="schnav">${seg}${step}</div>${h}${tiles}${toolbarHTML()}${body}${schCancelHTML(cx, wk)}</section>`;
+  const up = S.store?.live ? '<button class="btn sm" data-act="upAppt" title="Upload the 1 ESK Ordering - B export">Upload appointment list</button>' : '';
+  return `<section class="card schv"><div class="schnav">${seg}<div class="schnr">${up}${step}</div></div>${h}${tiles}${toolbarHTML()}${body}${schCancelHTML(cx, wk)}</section>`;
 }
 // ---------- dismiss, shared with the workbook (eskSnooze: id → { until: 0, by, at }). No snoozing in ESK; old timed snoozes are ignored. ----------
 const snzGet = id => { const s = (S.snooze || {})[id]; return s && !s.until ? s : null; };
@@ -3867,6 +3893,8 @@ async function madrsRemSent(){
   for (const x of L){ const k = `${x.i.a.mrn}|madrsRem`; if (on) S.tasks[k] = { at: isoOf(todaySerial()), ts: new Date().toISOString(), by: CFG.me || '' }; else delete S.tasks[k]; }
   await S.store.setDoc('eskTasks', S.tasks); render();
 }
+// A task row that asks for something: not empty, not done, not the green all-clear tone.
+const schNeedsAct = h => { const m = /^\s*<div class="task([^"]*)"/.exec(h || ''); return !!m && !/\b(done|ok)\b/.test(m[1]); };
 function actionHTML(){
   if (S.view !== 'schedule') return '';   // Schedule-only rows (Admin to-do etc. are not a Today item); the interim Today body still calls this
   // Schedule left card "Before these visits": one task row per job, one button each; lists fold out under the row; done rows are one line.
@@ -3891,7 +3919,7 @@ function actionHTML(){
   // 3. Assign Besse stock
   rows.push(taskRow({ t: 'Assign Besse stock', id: 'sch:assign', done: !M.asgCan && !M.asgNone,
     d: M.asgCan || M.asgNone ? [M.asgCan ? `${schPl(M.asgCan, 'Besse visit')} through ${end} need a kit labeled from stock` : '', M.asgNone ? `${M.asgNone} with no matching stock` : ''].filter(Boolean).join(' · ') : `Every Besse visit through ${end} has a labeled kit`,
-    btn: M.asgCan ? B('assign', true, 'Label &amp; assign…', 'data-act="asgOpen"') : B('assign', M.asgNone, 'Besse order', 'data-act="goInv" data-v="besse"') }));
+    btn: M.asgCan ? '<button class="btn sm primary" data-act="asgOpen">Label &amp; assign…</button>' : B('assign', M.asgNone, 'Besse order', 'data-act="goInv" data-v="besse"') }));   // unlabeled stock on hand for upcoming visits: always the green button
   // 4. Re-assign labeled Besse kits that will expire unused
   const nR = m.reassign.length;
   rows.push(taskRow({ t: 'Re-assign Besse kits', id: 'sch:reassign', done: !nR, more: 'Show the kit',
@@ -3925,8 +3953,9 @@ function actionHTML(){
   const la = M.la, aud = S.aud && S.aud.date === isoOf(T) ? S.aud : null; const lastAt = aud?.scans?.length ? Math.max(...aud.scans.map(x => x.at || 0)) : 0;
   rows.push(la.date === T ? taskRow({ t: 'Daily audit', id: 'sch:audit', done: true, d: `Done today${lastAt ? ' ' + new Date(lastAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}${aud?.a1 ? ' by ' + esc(aud.a1) : la.src ? ' (' + esc(la.src) + ')' : ''}` })
     : taskRow({ t: 'Daily audit', id: 'sch:audit', d: `Not done yet today${la.date != null ? ` · last audit ${fmtD(la.date)}` : ''}`, btn: B('audit', true, 'Start audit', 'data-act="goInv" data-v="audit"') }));
+  const todo = rows.filter(schNeedsAct);   // only rows with something to do; done and all-clear rows are left off
   return `<section class="card schtasks"><h3>Before these visits</h3><div class="small muted lede">Next 3 business days, through ${end}. Day-of items (consent, MADRS collected, booked through) are in Today, under This visit.</div>
-    <div class="tasks">${rows.join('')}</div>${snzFoot(M.nSnz)}</section>`;
+    <div class="tasks">${todo.length ? todo.join('') : '<div class="msg ok">Nothing to do before these visits.</div>'}</div>${snzFoot(M.nSnz)}</section>`;
 }
 function todayHTML(){
   S.day = todaySerial();   // Administer, bays and Copy med list read S.day; Today is always today
@@ -4303,7 +4332,7 @@ function prnHTML(){
   const P = S.prn; if (!P) return '';
   const row = (r, i) => `<div class="prnrow">${RESCUE.includes(r.med) ? `<b class="prnmed">${esc(r.med)}</b>` : `<input class="fld prnmed" data-prn="${i}|med" value="${esc(r.med)}" placeholder="Medication" aria-label="PRN medication">`}
     <input class="fld" data-prn="${i}|dose" value="${esc(r.dose || '')}" placeholder="${prnTracked(r.med) ? 'e.g. 4 mg ODT' : 'Dose / route'}" aria-label="${esc(r.med || 'PRN')} dose and route">
-    <input class="fld" type="time" data-prn="${i}|time" value="${esc(r.time || '')}" aria-label="${esc(r.med || 'PRN')} time given">
+    <input class="fld" type="time" data-prn="${i}|time" value="${esc(r.time || '')}" aria-label="${esc(r.med || 'PRN')} time administered">
     <input class="fld grow" data-prn="${i}|reason" value="${esc(r.reason || '')}" placeholder="Reason (e.g. nausea, BP)" aria-label="${esc(r.med || 'PRN')} reason">
     <button class="linkbtn" data-act="prnDel" data-i="${i}" aria-label="Remove ${esc(r.med || 'PRN')}">Remove</button></div>`;
   return `<div class="prnbox"><div class="prnadd">${RESCUE.map(m => `<button class="btn sm" data-act="prnAdd" data-m="${esc(m)}">+ ${esc(m)}</button>`).join('')}<button class="btn sm ghost" data-act="prnAdd" data-m="">+ Other</button></div>
@@ -4313,7 +4342,7 @@ const prnDraw = () => { const b = $('#prnBox'); if (b) b.innerHTML = prnHTML(); 
 // Clean list, or null (with S.prn.msg set) when a row is missing its dose or time.
 function prnClean(){
   const L = (S.prn?.list || []).map(r => ({ med: String(r.med || '').trim(), dose: String(r.dose || '').trim(), time: r.time || '', reason: String(r.reason || '').trim(), ...(r.ord ? { ord: r.ord } : {}) })).filter(r => r.med || r.dose || r.reason);
-  const bad = L.find(r => !r.med || !r.dose || !fromHHMM(r.time)); if (bad){ S.prn.msg = `Add the ${!bad.med ? 'medication name' : !bad.dose ? 'dose / route' : 'time given'} for ${esc(bad.med || 'the PRN')}, or remove it.`; prnDraw(); return null; }
+  const bad = L.find(r => !r.med || !r.dose || !fromHHMM(r.time)); if (bad){ S.prn.msg = `Add the ${!bad.med ? 'medication name' : !bad.dose ? 'dose / route' : 'time administered'} for ${esc(bad.med || 'the PRN')}, or remove it.`; prnDraw(); return null; }
   const noMg = L.find(r => prnTracked(r.med) && prnMg(r.dose) == null); if (noMg){ S.prn.msg = `Enter the ${esc(noMg.med)} dose in mg (e.g. 4 mg ODT), so the total goes on the Inventory.`; prnDraw(); return null; }
   return L;
 }
@@ -4323,9 +4352,9 @@ function openPrn(key, ord){
   const o = ord && (visitGet(key)?.prnOrd || []).find(x => x.id === ord);
   if (o && !S.prn.list.some(r => r.ord === o.id)) S.prn.list.push({ med: o.med, dose: o.dose, time: hhmm(nowMin()), reason: o.reason || '', ord: o.id });
   openModal(`<h2>Recheck vitals / PRN</h2><div class="small muted">${esc(nm(a?.mrn))} · MRN ${esc(a?.mrn)}. Saved with the visit; both go into the Tx report note.</div>
-    ${o ? `<div class="msg ok">${esc(o.by || 'The provider')} indicated ${esc(o.med)} ${esc(o.dose)}${o.reason ? ` for ${esc(o.reason)}` : ''} at ${fmtT(o.at)}. Check the time given, then Save to log it.</div>` : ''}
+    ${o ? `<div class="msg ok">${esc(o.by || 'The provider')} indicated ${esc(o.med)} ${esc(o.dose)}${o.reason ? ` for ${esc(o.reason)}` : ''} at ${fmtT(o.at)}. Check the time administered, then Save to log it.</div>` : ''}
     <div class="lbl" style="margin-top:10px">Vitals rechecks <span class="muted">(time stamped)</span></div><div id="rkBox">${rkHTML()}</div>
-    <div class="lbl" style="margin-top:12px">PRN given</div><div id="prnBox">${prnHTML()}</div>
+    <div class="lbl" style="margin-top:12px">PRN administered</div><div id="prnBox">${prnHTML()}</div>
     <div class="small muted" style="margin-top:8px">Log PRNs on the Medication Inventory Tracker too.</div>
     <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="prnReq" data-k="${esc(key)}" title="Send it to the provider in ESK Bays to approve before you give it">Ask provider to approve…</button><span class="grow"></span><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="prnSave" data-k="${esc(key)}">Save</button></div>`);
 }
@@ -4626,8 +4655,8 @@ function stepsHTML(i, v, pri){
   const L = [
     roomed ? { c: 'done', t: `Roomed${v.bay ? ' · Bay ' + esc(v.bay) : ''}`, m: init ? 'Initial ' + val(init, 'vit', 'init') : `<button class="linkbtn" data-act="vit" data-k="${k}" data-w="init">Add initial vitals</button>`, w: tm(v.start, 'vStart') }
       : { c: 'active', t: 'Room time + Initial vitals', m: a.time != null ? `Booked ${fmtT(a.time)}` : '', w: pri === 'vStart' ? '' : `<button class="btn sm" data-act="vStart" data-k="${k}">Room time + Initial vitals</button>` },
-    kit && techDue(kit) ? { c: 'active', t: 'Sign the dose', m: `${esc(kit.adminRaw ?? i.inf.mg)} mg · SN …${esc(String(kit.serial).slice(-5))} · given by ${esc(v?.pc?.by || 'the provider')}, add your name`, w: pri === 'admin' ? '' : `<button class="btn sm" data-act="admin" data-k="${k}">Finish administration</button>` }
-    : kit ? { c: 'done', t: 'Dose given', m: `${esc(kit.adminRaw ?? i.inf.mg)} mg · SN …${esc(String(kit.serial).slice(-5))} · tracker and med logs updated`, w: obsAt(v) != null ? tm(obsAt(v), 'vEdit') : `<button class="btn sm" data-act="vEdit" data-k="${k}" title="The vitals timers run from the dose time">Add dose time</button>` }
+    kit && techDue(kit) ? { c: 'active', t: 'Sign the dose', m: `${esc(kit.adminRaw ?? i.inf.mg)} mg · SN …${esc(String(kit.serial).slice(-5))} · administered by ${esc(v?.pc?.by || 'the provider')}, add your name`, w: pri === 'admin' ? '' : `<button class="btn sm" data-act="admin" data-k="${k}">Finish administration</button>` }
+    : kit ? { c: 'done', t: 'Dose administered', m: `${esc(kit.adminRaw ?? i.inf.mg)} mg · SN …${esc(String(kit.serial).slice(-5))} · tracker and med logs updated`, w: obsAt(v) != null ? tm(obsAt(v), 'vEdit') : `<button class="btn sm" data-act="vEdit" data-k="${k}" title="The vitals timers run from the dose time">Add dose time</button>` }
       : { c: roomed ? 'active' : 'upcoming', t: 'Give dose', m: SAFE(i.inf.pharm) + kitRowHTML(i), w: pri === 'admin' ? '' : `<button class="btn sm" data-act="admin" data-k="${k}">Administer</button>` },
     mid ? { c: 'done', t: `${CFG.vitalsMin}-min vitals`, m: val(mid, 'vit', 'mid'), w: mid.at != null ? tm(mid.at, 'vit', 'mid') : '' }
       : md ? { c: 'active ' + markCls('mid', md.at, now), t: `${CFG.vitalsMin}-min vitals`, m: '', w: `<button class="vdue" data-act="vit" data-k="${k}" data-w="mid" title="Record the ${esc(CFG.vitalsMin)}-min vitals">${dueChip(md, true)}</button>` }
@@ -4654,7 +4683,7 @@ function stepsHTML(i, v, pri){
 function visitRowHTML(i){
   const a = i.a; const v = visitGet(a.key); const k = esc(a.key);
   const edit = `<button class="linkbtn" data-act="vEdit" data-k="${k}" title="Move to another clinician or time; fix room or discharge times">edit</button>`;
-  const med = i.adminKit ? `<span class="chip ok">Given ✓ ${esc(i.adminKit.adminRaw ?? i.inf.mg)} mg</span>` : kitRowHTML(i);
+  const med = i.adminKit ? `<span class="chip ok">Administered ✓ ${esc(i.adminKit.adminRaw ?? i.inf.mg)} mg</span>` : kitRowHTML(i);
   if (a.date !== todaySerial()) return `<div class="vflow">${left}<div class="vrow small">${med}<span class="grow"></span>${edit}</div></div>`;
   const left = leftKit(i) ? leftMsgHTML(leftKit(i), true) : '';
   const rescue = (v?.rescue || []).length ? `<span class="chip warn">PRN: ${esc(v.rescue.map(r => r.med).join(', '))}</span>` : '';
@@ -4685,7 +4714,7 @@ function openStart(key){
     <div><label class="lbl" for="vtBp">Initial BP</label><input id="vtBp" class="fld" value="${esc(x.bp || '')}" placeholder="120/80" inputmode="numeric" autocomplete="off"></div>
     <div><label class="lbl" for="vtHr">Pulse (BPM)</label><input id="vtHr" class="fld" type="number" min="0" value="${esc(x.hr || '')}"></div>
     <div><label class="lbl" for="vtO2">O2 sat (%)</label><input id="vtO2" class="fld" type="number" min="0" max="100" value="${esc(x.o2 || '')}"></div></div>
-    <div class="lbl" style="margin-top:10px">PRN given <span class="muted">(optional)</span></div><div id="prnBox">${(prnStart(key), prnHTML())}</div>
+    <div class="lbl" style="margin-top:10px">PRN administered <span class="muted">(optional)</span></div><div id="prnBox">${(prnStart(key), prnHTML())}</div>
     <div class="small muted" style="margin-top:8px">Initial vitals are timed at the room time. The ${esc(CFG.vitalsMin)}-min vitals run from the dose time (saved when you Administer), then final vitals ${esc(CFG.disAfter)} min later (change in Settings).</div>
     <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="vStartSave" data-k="${esc(key)}">Save</button></div>`);
   setTimeout(() => $('#vtBp')?.focus(), 30);
@@ -4820,7 +4849,7 @@ function openCheckout(key){
       <div class="small" style="font-weight:800;margin-top:12px">Staff</div>
       <label class="lbl" style="margin-top:6px">NextGen Sedation Scale (staff-rated at discharge)</label><select class="fld" data-co="ngSed"><option value="">Choose…</option>${SED_NG.map(([n, l]) => `<option value="${n}" ${String(S.co.ngSed) === String(n) ? 'selected' : ''}>${n} = ${esc(l)}</option>`).join('')}</select>
       <label class="opt" style="margin-top:6px"><input type="checkbox" data-co="gait" ${S.co.gait ? 'checked' : ''}> Gait noted to be stable</label>
-      <div class="small" style="font-weight:800;margin-top:12px">PRN given?</div><div id="coRx">${rescueHTML()}</div>
+      <div class="small" style="font-weight:800;margin-top:12px">PRN administered?</div><div id="coRx">${rescueHTML()}</div>
     </div><div class="coout"><div id="coOut">${coOutWrap()}</div></div></div>
     <div class="row" style="margin-top:12px;justify-content:flex-end;flex-wrap:wrap"><span id="coSaved" class="small muted grow">${v.savedAt ? 'Draft saved ' + new Date(v.savedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : 'Saves as you type — finish later anytime'}</span><button class="btn ghost" data-act="coClose">Close</button><button class="btn" data-act="coSave">Save draft</button><button class="btn" data-act="coCopy">Copy note</button>${fd ? `<button class="btn primary" data-act="coDone">${v.out ? 'Save &amp; copy note' : 'Discharge &amp; copy note'}</button>` : `<span class="small muted" title="Discharge appears once final vitals are due">Discharge at ${v.start != null ? fmtT(disAt(v.start)) : 'final vitals'}</span>`}</div>`, true);
 }
@@ -4917,7 +4946,7 @@ function itemHTML(i){
   const a = i.a; const st = itemState(i); const p = S.byMrn.get(a.mrn); const k = i.adminKit || i.suggest; const au = k && !i.adminKit ? auditStatus(k) : null;
   let status;
   if (!a.active) status = `<span class="pill">${esc(a.hold ? 'Hold' : a.status)}</span>`;
-  else if (i.adminKit) status = '<span class="pill ok">Given ✓</span>';
+  else if (i.adminKit) status = '<span class="pill ok">Administered ✓</span>';
   else if (k) status = `<span class="pill ${au.cls === 'warn' ? 'warn' : 'ok'}">${au.cls === 'warn' ? 'Confirm on hand' : 'On hand'}</span>`;
   else if (!i.inf.pharm) status = '<span class="pill warn">Not on tracker</span>';
   else if (i.inf.pharm === 'BESSE') status = '<span class="pill" title="Pull from Besse stock (oldest first)">Besse stock</span>';
@@ -5012,7 +5041,7 @@ function renderAdmin(){
   if (pc && k && !String(k.serial || '').toUpperCase().endsWith(pc.sn)) warns.push(`The provider confirmed kit …${esc(pc.sn)}; this kit ends in …${esc(String(k.serial || '').slice(-4))}.`);
   if (!S.adm.tech) probs.push('Enter the treating technician.');
   if (!S.adm.sup) probs.push('Enter the supervising physician.');
-  if (fromHHMM(S.adm.at) == null) probs.push('Enter the time the dose was given.');
+  if (fromHHMM(S.adm.at) == null) probs.push('Enter the time the dose was administered.');
   const obj = { administeredmg: +S.adm.mg, dateadministered: { date: S.day }, treatingtechnician: S.adm.tech, supervisingphysician: S.adm.sup, ...prnTotals(visitGet(it.a.key)?.rescue) };
   if (k && !k.mrn) obj.mrn = mrnVal(it.a.mrn);
   if (k && !k.comments) obj.comments = nm(it.a.mrn);
@@ -5020,7 +5049,7 @@ function renderAdmin(){
   const cands = it.a.test ? [] : S.K.filter(x => x.available && (PS(it.inf.pharm) ? (x.pharm !== 'BESSE' && x.mrn === it.a.mrn) : (x.pharm === 'BESSE' && (x.mrn === it.a.mrn || !x.mrn)))).sort((a, b) => ((b.mrn === it.a.mrn) - (a.mrn === it.a.mrn)) || fifo(a, b)).slice(0, 4);
   const fin = S.adm.fin && k?.id === it.adminKit?.id;
   openModal(`<h2>${fin ? 'Finish administration' : 'Administer'} — ${esc(nm(it.a.mrn))}</h2><div class="muted small">MRN ${esc(it.a.mrn)} · ${fmtD(S.day, 'dow')} ${fmtT(it.a.time)} · ${it.a.isStart ? 'Start' : 'EFU'} · ${PH_LABEL[it.inf.pharm]}</div>
-    ${pc ? `<div class="msg ok">${esc(pc.by || 'Provider')} confirmed kit …${esc(pc.sn)}${pc.lot ? ` · lot ${esc(pc.lot)}` : ''}, given at ${fmtT(pc.at)}.${fin ? ' Add your name as treating technician to finish it.' : ''}</div>` : ''}
+    ${pc ? `<div class="msg ok">${esc(pc.by || 'Provider')} confirmed kit …${esc(pc.sn)}${pc.lot ? ` · lot ${esc(pc.lot)}` : ''}, administered at ${fmtT(pc.at)}.${fin ? ' Add your name as treating technician to finish it.' : ''}</div>` : ''}
     <label class="lbl" for="admScan">Kit</label>
     ${fin ? '' : `<div class="scan"><input id="admScan" data-scan="admin" placeholder="Scan the kit to confirm" autocomplete="off"></div>`}
     ${k ? `<div class="item" style="margin-top:8px"><div class="line">${kitLine(k)}</div></div>` : ''}
@@ -5028,7 +5057,7 @@ function renderAdmin(){
     <div class="form2">
       <div><label class="lbl" for="admMg">Administered (mg)</label><select id="admMg" class="fld" data-adm="mg">${[56, 84, 28, 70, 14].map(v => `<option ${+S.adm.mg === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div><label class="lbl">Date administered</label><input class="fld ro" value="${fmtD(S.day, 'full')}" readonly></div>
-      <div><label class="lbl" for="admAt">Time given <span class="muted">(vitals timers start here)</span></label><input id="admAt" class="fld" type="time" data-adm="at" value="${esc(S.adm.at || '')}"></div>
+      <div><label class="lbl" for="admAt">Time administered <span class="muted">(vitals timers start here)</span></label><input id="admAt" class="fld" type="time" data-adm="at" value="${esc(S.adm.at || '')}"></div>
       <div><label class="lbl" for="admTech">Treating technician</label><input id="admTech" class="fld" data-adm="tech" list="dlTech" value="${esc(S.adm.tech)}"></div>
       <div><label class="lbl" for="admSup">Supervising physician</label><input id="admSup" class="fld" data-adm="sup" list="dlSup" value="${esc(S.adm.sup)}"></div>
     </div>
@@ -5649,7 +5678,7 @@ function inventoryHTML(){
     <div class="inv-filters"><div class="seg" role="group" aria-label="Show kits">${[['attention', 'Needs attention'], ['available', 'Available'], ['unassigned', 'Unassigned'], ['ordered', 'On order'], ['recent', 'Recent use'], ['all', 'All']].map(([k, l]) => `<button data-act="invF" data-v="${k}" aria-pressed="${!q && S.invFilter === k}">${l}</button>`).join('')}</div>
       ${q ? `<span class="small muted">Searching all kits · ${invPl(total, 'match', 'matches')} <button class="linkbtn" data-act="invQClear">Clear</button></span>` : ''}</div>
     ${list.length ? `<div class="tw"><table class="t rt inv-kits"><thead><tr>${INV_COLS.map(th).join('')}<th><span class="sr">Actions</span></th></tr></thead><tbody>
-      ${list.map(k => { const det = k.administered ? `given ${esc(k.adminRaw)} mg ${fmtD(k.adminDate)}` : k.partialOpen ? `${k.remaining} mg left` : ''; const [tone, st] = kitState(k); const as = kitAssign(k);
+      ${list.map(k => { const det = k.administered ? `administered ${esc(k.adminRaw)} mg ${fmtD(k.adminDate)}` : k.partialOpen ? `${k.remaining} mg left` : ''; const [tone, st] = kitState(k); const as = kitAssign(k);
         const canRe = k.pharm === 'BESSE' && k.available;
         return `<tr><td data-l="Status">${tag(tone, st)}${det ? `<div class="small muted">${det}</div>` : ''}</td><td data-l="Patient"><b>${esc(kitWho(k))}</b>${k.mrn ? ` <span class="muted small">${esc(k.mrn)}</span>` : ''}</td>
           <td data-l="Pharmacy" class="inv-nw">${esc(kitPhName(k))}</td><td data-l="Dose" class="num">${k.recv ?? '?'} mg</td><td data-l="Serial" class="mono">${esc(k.serial || '—')}<div class="small muted">row ${k.r + 3}</div></td><td data-l="Lot" class="mono">${esc(String(k.lot ?? '').trim() || '—')}</td>
@@ -5712,7 +5741,7 @@ function kitHistHTML(k){
   if (as?.re) L.push([as.at, `Labeled for ${esc(as.from)}`, true]);
   if (as) L.push([as.at, `${as.re ? 'Re-assigned' : 'Assigned'} to ${esc(kitWho(k))}${as.by ? ' by ' + esc(as.by) : ''}`]);
   else if (k.mrn && k.pharm === 'BESSE') L.push([null, `Labeled for ${esc(nm(k.mrn))}`]);
-  if (k.administered) L.push([k.adminDate, `Given: ${esc(k.adminRaw)} mg`]);
+  if (k.administered) L.push([k.adminDate, `Administered: ${esc(k.adminRaw)} mg`]);
   if (k.disposed) L.push([k.dispDate, 'Disposed']);
   if (k.expDate != null && !k.administered && !k.disposed) L.push([k.expDate, k.expDate < todaySerial() ? 'Expired' : 'Use by']);
   const rows = L.map(([d, t, prior]) => `<li${prior ? ' class="muted"' : ''}><span class="ih-d">${d != null ? fmtD(d, 'full') : '—'}</span> ${t}</li>`).join('');
@@ -5723,7 +5752,7 @@ function kitHistHTML(k){
 // (function declarations: the board can render before this part of the script has run)
 function sprayersText(mg){ const n = mg / 28; return mg > 0 && Number.isInteger(n) ? `${n} sprayer${n === 1 ? '' : 's'} (${mg} mg)` : `${mg} mg`; }   // each device holds 28 mg
 function leftKit(i){ const k = i?.adminKit; return k && !k.test && k.partialOpen ? k : null; }
-function leftMsgHTML(k, btn){ return `<div class="msg bad"><b>Leftover not disposed.</b> ${esc(k.admin)} mg was given from a ${esc(k.recv)} mg kit. Dispose of the remaining ${sprayersText(k.remaining)} and record it: method, mg, witness (disposing PCT) and practice manager. This is a compliance record.${btn ? ` <button class="btn sm" data-act="dispose" data-id="${esc(k.id)}">Dispose…</button>` : ''}</div>`; }
+function leftMsgHTML(k, btn){ return `<div class="msg bad"><b>Leftover not disposed.</b> ${esc(k.admin)} mg was administered from a ${esc(k.recv)} mg kit. Dispose of the remaining ${sprayersText(k.remaining)} and record it: method, mg, witness (disposing PCT) and practice manager. This is a compliance record.${btn ? ` <button class="btn sm" data-act="dispose" data-id="${esc(k.id)}">Dispose…</button>` : ''}</div>`; }
 // The witness is the Disposing PCT column; the practice manager has to be present and is recorded as is.
 function dispObj(k){
   const obj = { markedfordisposal: 'Yes', dateofdisposal: { date: todaySerial() }, disposalmethod: S.disp.method, mgdisposed: +S.disp.mg, disposingpct: S.disp.pct, practicemanager: S.disp.pm };
@@ -5742,10 +5771,10 @@ function renderDispose(){
   if (!S.disp.method) probs.push('Choose the disposal method.');
   if (!(+S.disp.mg > 0)) probs.push('Enter mg disposed.');
   if (!S.disp.pct) probs.push('Enter the witness (disposing PCT).'); if (!S.disp.pm) probs.push('Enter the practice manager who is present.');
-  if (k.administered && k.recv > 0 && +S.disp.mg > 0 && k.admin + +S.disp.mg !== k.recv) warns.push(`${k.recv} mg kit − ${k.admin} mg given = ${k.recv - k.admin} mg left; you’re recording ${esc(S.disp.mg)} mg disposed.`);
+  if (k.administered && k.recv > 0 && +S.disp.mg > 0 && k.admin + +S.disp.mg !== k.recv) warns.push(`${k.recv} mg kit − ${k.admin} mg administered = ${k.recv - k.admin} mg left; you’re recording ${esc(S.disp.mg)} mg disposed.`);
   const methods = S.ref.disposalmethod || ['Blue Bin', 'Spravato Return'];
   openModal(`<h2>${S.disp.after ? 'Dispose of the leftover sprayers' : 'Dispose'} — row ${k.r + 3}</h2><div class="muted small">${kitLine(k)}</div>
-    ${k.administered && k.partialOpen ? `<div class="msg bad"><b>Required.</b> ${esc(k.admin)} mg was given from a ${esc(k.recv)} mg kit. Dispose of the remaining ${sprayersText(k.remaining)} now and record it below. Until it’s recorded the visit stays flagged.</div>` : ''}
+    ${k.administered && k.partialOpen ? `<div class="msg bad"><b>Required.</b> ${esc(k.admin)} mg was administered from a ${esc(k.recv)} mg kit. Dispose of the remaining ${sprayersText(k.remaining)} now and record it below. Until it’s recorded the visit stays flagged.</div>` : ''}
     <div class="form2"><div><label class="lbl" for="dMethod">Disposal method</label><select id="dMethod" class="fld" data-disp="method" required><option value="" ${S.disp.method ? '' : 'selected'}>Choose…</option>${methods.map(v => `<option ${v === S.disp.method ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
       <div><label class="lbl" for="dMg">mg disposed</label><input id="dMg" class="fld" type="number" data-disp="mg" value="${esc(S.disp.mg)}"></div>
       <div><label class="lbl" for="dPct">Witness <span class="muted">(Disposing PCT)</span></label><input id="dPct" class="fld" data-disp="pct" list="dlPct" value="${esc(S.disp.pct)}"></div>
@@ -5899,7 +5928,7 @@ function tdRow(i, now, on){
   r.tags = [a.test ? tag('warn', 'TEST') : '', leftKit(i) ? tag('bad', 'Dispose leftover') : '', i.noKit && !i.adminKit && a.active ? tag('bad', 'No kit') : '', i.needsMadrs && a.active ? tag('bad', 'MADRS') : '', a.isStart ? tag('info', 'Start') : ''].filter(Boolean).slice(0, 2);
   if (!a.active){ r.grp = 'off'; r.line = esc(a.hold ? 'Hold' : a.status || 'Not active'); return r; }
   if (v?.out){ r.grp = 'done'; r.at = v.out.at; r.line = `Discharged ${fmtT(v.out.at)}`; return r; }
-  if (v?.start == null){ r.line = a.time == null ? 'No appointment time' : i.adminKit ? `Given, no room time · booked ${fmtT(a.time)}` : tdLive({ what: 'Expected', at: a.time, kind: 'arr' }); return r; }
+  if (v?.start == null){ r.line = a.time == null ? 'No appointment time' : i.adminKit ? `Administered, no room time · booked ${fmtT(a.time)}` : tdLive({ what: 'Expected', at: a.time, kind: 'arr' }); return r; }
   if (!on.has(key)){ r.grp = 'done'; r.lost = true; r.at = v.start; r.line = 'Not discharged in the tracker'; return r; }
   const o = obsAt(v), mid = vitGet(key, 'mid'), fin = vitGet(key, 'fin'), d40 = o == null ? Infinity : v40At(v) - now, fd = finalDue(v);
   const po = prnPend(v)[0], sign = techDue(i.adminKit);
@@ -5955,7 +5984,7 @@ function tdLead(r){
   const po = prnPend(v)[0]; if (po) return P('soon', `<b>${esc(po.by || 'The provider')} indicated ${esc(po.med)} ${esc(po.dose)}</b>${po.reason ? ` for ${esc(po.reason)}` : ''} at ${fmtT(po.at)}. Acknowledge it to log the administration. ${rx}`);
   if (techDue(i.adminKit)) return P('soon', `${esc(v.pc?.by || 'The provider')} recorded the dose${v.pc ? ` at ${fmtT(v.pc.at)}` : ''}. Add your name in Finish administration. ${rx}`);
   if (!i.adminKit) return P('soon', `Roomed ${fmtT(v.start)}${v.bay ? ' in Bay ' + esc(v.bay) : ''}. Dose not recorded yet. ${rx}`);
-  if (obsAt(v) == null) return P('soon', `Dose given, but no dose time. Add it so the ${esc(CFG.vitalsMin)}-min and final vitals timers can run. ${rx}`);
+  if (obsAt(v) == null) return P('soon', `Dose administered, but no dose time. Add it so the ${esc(CFG.vitalsMin)}-min and final vitals timers can run. ${rx}`);
   if (!mid && !fd) return P('', `${tdLive(tdM40(v))} ${rx}`);
   if (fin) return P('', `Final vitals recorded. ${fd ? 'Ready to discharge.' : `Discharge opens at ${fmtT(disAt(obsAt(v)))}.`} ${rx}`);
   return P('', `${tdLive(tdFin(v))} ${rx}`);
@@ -5974,7 +6003,7 @@ const tdId = (a, kind) => `todo|${a.mrn}|${kind}|${a.date}`;
 function tdAlerts(i){
   const a = i.a, p = i.p, m = esc(a.mrn), T = todaySerial(), L = [];
   const add = (kind, tone, html, btns = '') => { if (kind && hidden(tdId(a, kind))) return; L.push(`<div class="alert${tone === 'warn' ? ' warn' : ''}"><p>${html}</p><span class="abtns">${btns}${kind ? snzBtns(tdId(a, kind)) : ''}</span></div>`); };
-  { const lk = leftKit(i); if (lk) add(null, 'bad', `<b>Leftover not disposed.</b> ${esc(lk.admin)} mg was given from a ${esc(lk.recv)} mg kit. Dispose of the remaining ${sprayersText(lk.remaining)} and record it. This is a compliance record.`, `<button class="btn sm" data-act="dispose" data-id="${esc(lk.id)}">Dispose…</button>`); }   // can't be dismissed: it clears when the disposal is recorded
+  { const lk = leftKit(i); if (lk) add(null, 'bad', `<b>Leftover not disposed.</b> ${esc(lk.admin)} mg was administered from a ${esc(lk.recv)} mg kit. Dispose of the remaining ${sprayersText(lk.remaining)} and record it. This is a compliance record.`, `<button class="btn sm" data-act="dispose" data-id="${esc(lk.id)}">Dispose…</button>`); }   // can't be dismissed: it clears when the disposal is recorded
   if (i.needsProto) add('proto', 'bad', `<b>New protocol and consent needed.</b> The protocol ${p?.protoExp ? (p.protoExp < T ? 'expired ' : 'expires ') + fmtD(p.protoExp) : 'has no date'}.`, `<button class="btn sm" data-act="consent" data-m="${m}">Print consent</button><button class="btn sm ghost" data-act="protoRenew" data-m="${m}">Renewed…</button>`);
   if (i.needsMadrs) add('madrs', 'bad', `<b>MADRS needed.</b> The auth ${p.authExp < T ? 'expired' : 'expires'} ${fmtD(p.authExp)}.`, `<button class="btn sm" data-act="madrsDo" data-m="${m}">Collected…</button>`);
   if (i.inf.mg === 56 && !a.isStart && !i.adminKit) add('dose', 'warn', '<b>56 mg.</b> Verify the dose before you give it.');
@@ -5986,7 +6015,7 @@ function tdAlerts(i){
 }
 function tdMed(i, v){
   const k = i.adminKit || i.suggest, au = k && !i.adminKit ? auditStatus(k) : null;
-  if (i.adminKit) return `Given ✓ ${esc(i.adminKit.adminRaw ?? i.inf.mg)} mg · SN …${esc(String(i.adminKit.serial).slice(-5))} ${tdRescue(v)}`;
+  if (i.adminKit) return `Administered ✓ ${esc(i.adminKit.adminRaw ?? i.inf.mg)} mg · SN …${esc(String(i.adminKit.serial).slice(-5))} ${tdRescue(v)}`;
   const st = k ? tag(au?.cls === 'warn' ? 'warn' : 'ok', au?.cls === 'warn' ? 'Confirm on hand' : 'On hand') : !i.inf.pharm ? tag('warn', 'Not on tracker') : i.inf.pharm === 'BESSE' ? tag('', 'Besse stock') : tag('bad', 'No kit on hand');
   return `<span class="tmed">${SAFE(i.inf.pharm)} ${st}${S._re?.has(k?.id) ? ' ' + tag('warn', 'Re-assign') : ''}</span><div>${kitRowHTML(i)} ${tdRescue(v)}</div>`;
 }
@@ -6055,7 +6084,7 @@ function tdSub(m){
   const over = m.need.filter(r => r.rank === 0).length, given = m.act.filter(i => i.adminKit).length, docd = m.act.filter(i => docState(i).done).length;
   const check = m.act.filter(i => itemState(i) === 'check').length, noKit = m.act.filter(i => itemState(i) === 'bad').length;
   return [`${m.need.length + m.chair.length} in chair`, over ? `<strong>${over} overdue for vitals</strong>` : '', `${m.wait.length} not roomed yet`].filter(Boolean).join(', ')
-    + ` · ${given}/${n} given · ${docd}/${n} documented${remsToday().imported && remsToday().opps.length ? ` · ${remsToday().tot.missing ? `<strong>${remsToday().tot.missing} REMS form${remsToday().tot.missing > 1 ? 's' : ''} not in chart</strong>` : 'REMS forms in chart'}` : ''}${check ? ` · ${check} kit${check > 1 ? 's' : ''} to confirm` : ''}${noKit ? ` · ${noKit} with no kit` : ''}`;
+    + ` · ${given}/${n} administered · ${docd}/${n} documented${remsToday().imported && remsToday().opps.length ? ` · ${remsToday().tot.missing ? `<strong>${remsToday().tot.missing} REMS form${remsToday().tot.missing > 1 ? 's' : ''} not in chart</strong>` : 'REMS forms in chart'}` : ''}${check ? ` · ${check} kit${check > 1 ? 's' : ''} to confirm` : ''}${noKit ? ` · ${noKit} with no kit` : ''}`;
 }
 // ---------- bay map: the clinic's treatment rooms, one rug per bay, coloured by what that bay needs ----------
 // The floor plan is the clinic's own map (Settings › Bay map, drawn in the Bay Map Builder, saved for everyone as eskShared.bayPlan).
@@ -6164,7 +6193,7 @@ function bayState(r){
   if (r.grp === 'chair') return { st: 'track', s: obsAt(v) == null ? `Roomed ${fmtT(v.start)}` : vitGet(key, 'mid') ? `Final vitals ${fmtT(disAt(obsAt(v)))}` : `Vitals ${fmtT(v40At(v))}` };
   if (r.rank === 0) return { st: 'late', s: `Vitals overdue · ${fmtT(v40At(v))}` };
   if (r.rank === 1) return { st: 'soon', s: `Vitals due ${fmtT(v40At(v))}` };
-  if (r.rank === 2) return { st: 'soon', s: techDue(r.i.adminKit) ? 'Tech to sign the dose' : r.i.adminKit ? 'No dose time' : 'Dose not given' };
+  if (r.rank === 2) return { st: 'soon', s: techDue(r.i.adminKit) ? 'Tech to sign the dose' : r.i.adminKit ? 'No dose time' : 'Dose not administered' };
   return vitGet(key, 'fin') ? { st: 'ready', s: 'Ready to discharge' } : { st: 'soon', s: 'Final vitals due' };
 }
 // Provider view (prov = a canonical Rendering Provider): only that provider's patients are named. Anyone else's bay is "In use"
@@ -6178,7 +6207,7 @@ function provLatest(r){
   const v = r.v || {}, bh = x => [x.bp, x.hr && `HR ${x.hr}`].filter(Boolean).join(' · '), ev = [];
   for (const [w, lab] of [['init', 'Initial'], ['mid', `${CFG.vitalsMin || 40}-min`], ['fin', 'Final']]){ const x = vitGet(r.key, w); if (x) ev.push({ t: x.at ?? -1, s: `${lab} ${bh(x)}`.trim() }); }
   for (const x of v.rechk || []) if (x.bp || x.hr || x.o2) ev.push({ t: x.at ? fromHHMM(x.at) ?? -1 : -1, s: `Recheck ${bh(x) || (x.o2 ? `O2 ${x.o2}%` : '')}`.trim() });
-  for (const x of v.prnOrd || []) if (x.ack && !x.cx && !x.no) ev.push({ t: x.ack.time ? fromHHMM(x.ack.time) ?? -1 : -1, s: `${[x.med, x.dose].filter(Boolean).join(' ')} given` });
+  for (const x of v.prnOrd || []) if (x.ack && !x.cx && !x.no) ev.push({ t: x.ack.time ? fromHHMM(x.ack.time) ?? -1 : -1, s: `${[x.med, x.dose].filter(Boolean).join(' ')} administered` });
   let best = null; for (const e of ev) if (!best || e.t >= best.t) best = e;
   return best;
 }
@@ -6300,7 +6329,7 @@ function bayProvPanelHTML(b){
     : `<button class="btn primary lg" data-act="pvDose" data-k="${esc(key)}">Confirm dose</button>`;
   const ask = x => `<div class="pvit pvask"><span class="pl">PRN?</span><span><b>${esc([x.med, x.dose].filter(Boolean).join(' '))}</b> <span class="muted">${x.reason ? esc(x.reason) + ' · ' : ''}asked by ${esc(x.req.by || 'the PCT')} at ${fmtT(x.req.at)}</span>${prnLate(x, x.req.ts) ? ` <span class="warnText"><b>Waiting ${prnLate(x, x.req.ts)} min.</b></span>` : ''}
       <span class="row" style="margin-top:6px"><button class="btn primary sm" data-act="pvOk" data-k="${esc(key)}" data-o="${esc(x.id)}">Approve</button><button class="btn ghost sm" data-act="pvNo" data-k="${esc(key)}" data-o="${esc(x.id)}">Decline…</button>${prnDismissed(x) ? '<span class="muted small">alert dismissed</span>' : `<button class="linkbtn" data-act="prnDis" data-k="${esc(key)}" data-o="${esc(x.id)}" title="Stop the alert and repeats on this screen; the request stays to answer">Dismiss alert</button>`}</span></span></div>`;
-  const ord = (v?.prnOrd || []).map(x => x.req && !x.ok && !x.no && !x.cx ? (v?.out ? '' : ask(x)) : `<div class="pvit"><span class="pl">PRN</span><span><b>${esc([x.med, x.dose].filter(Boolean).join(' '))}</b> <span class="muted">${x.reason ? esc(x.reason) + ' · ' : ''}${x.cx ? `cancelled by ${esc(x.cx.by || '')}` : x.no ? `declined${x.no.why ? ': ' + esc(x.no.why) : ''}` : x.ack ? `given ${x.ack.time ? fmtT(fromHHMM(x.ack.time)) : ''}${x.ack.by ? ' by ' + esc(x.ack.by) : ''}` : `ordered ${fmtT(x.at)} · waiting for the PCT </span><button class="linkbtn" data-act="prnCancel" data-k="${esc(key)}" data-o="${esc(x.id)}">Cancel</button><span>${prnLate(x) ? `</span> <span class="warnText"><b>Not acknowledged after ${prnLate(x)} min. Tell the PCT directly.</b>` : ''}`}</span></span></div>`).join('');
+  const ord = (v?.prnOrd || []).map(x => x.req && !x.ok && !x.no && !x.cx ? (v?.out ? '' : ask(x)) : `<div class="pvit"><span class="pl">PRN</span><span><b>${esc([x.med, x.dose].filter(Boolean).join(' '))}</b> <span class="muted">${x.reason ? esc(x.reason) + ' · ' : ''}${x.cx ? `cancelled by ${esc(x.cx.by || '')}` : x.no ? `declined${x.no.why ? ': ' + esc(x.no.why) : ''}` : x.ack ? `administered ${x.ack.time ? fmtT(fromHHMM(x.ack.time)) : ''}${x.ack.by ? ' by ' + esc(x.ack.by) : ''}` : `ordered ${fmtT(x.at)} · waiting for the PCT </span><button class="linkbtn" data-act="prnCancel" data-k="${esc(key)}" data-o="${esc(x.id)}">Cancel</button><span>${prnLate(x) ? `</span> <span class="warnText"><b>Not acknowledged after ${prnLate(x)} min. Tell the PCT directly.</b>` : ''}`}</span></span></div>`).join('');
   const prn = v?.start != null && !v?.out ? `<div class="pvits">${ord}</div><div class="row"><button class="btn ghost" data-act="pvPrn" data-k="${esc(key)}">Indicate PRN</button></div>` : ord ? `<div class="pvits">${ord}</div>` : '';
   return `<aside class="bpanel" aria-label="${B}"><div class="bph"><div><div class="name">${esc(nm(a.mrn))}<span class="bayno">${B}</span></div>
       <div class="meta">${[esc(tdType(a)), `${i.inf.mg ?? '?'} mg`, v?.start != null ? `roomed ${fmtT(v.start)}` : ''].filter(Boolean).join(', ')}</div></div></div>
@@ -6340,7 +6369,7 @@ function openPvDose(key){
   S.pv = { key }; const b = bayLabel(visitGet(key)?.bay);
   openModal(`<h2>Confirm dose — ${esc(nm(it.a.mrn))}</h2><div class="muted small">${b ? `Bay ${esc(b)} · ` : ''}${it.inf.mg ?? '?'} mg · ${esc(PH_LABEL[it.inf.pharm] || '')}</div>
     <div class="form2"><div><label class="lbl" for="pvSn">Last 4 of the kit serial</label><input id="pvSn" class="fld mono" maxlength="4" autocomplete="off" spellcheck="false"></div>
-      <div><label class="lbl" for="pvAt">Time given <span class="muted">(vitals timers start here)</span></label><input id="pvAt" class="fld" type="time" value="${hhmm(nowMin())}"></div></div>
+      <div><label class="lbl" for="pvAt">Time administered <span class="muted">(vitals timers start here)</span></label><input id="pvAt" class="fld" type="time" value="${hhmm(nowMin())}"></div></div>
     <p class="small muted">This marks the kit administered on the Inventory, with you as supervising physician. The tech adds their name to finish it.</p>
     <div id="pvMsg"></div>
     <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="pvSave">Confirm and log</button></div>`);
@@ -6349,7 +6378,7 @@ function openPvDose(key){
 async function pvSave(){
   const key = S.pv?.key, it = key && todayModel(todaySerial()).find(i => i.a.key === key); if (!it) return closeModal();
   const sn = String($('#pvSn')?.value || '').trim().toUpperCase(), at = fromHHMM($('#pvAt')?.value), r = pvMatch(it, sn);
-  const err = r.err || (at == null ? 'Enter the time the dose was given.' : '');
+  const err = r.err || (at == null ? 'Enter the time the dose was administered.' : '');
   if (err){ $('#pvMsg').innerHTML = `<div class="msg bad">${err}</div>`; return; }
   const k = r.k;
   if (k.test){ closeModal(); await testKitSet(key, { mg: +(it.inf.mg || k.recv), tech: '', sup: CFG.prov }); }   // test patient: simulated, no Inventory
@@ -6513,7 +6542,7 @@ PAGES.today = {
   title: () => { const T = todaySerial(); return `Today <span>${DAYNAME[dowOf(T)]}, ${fmtD(T, 'full')}</span>`; },
   sub: () => tdSub(tdModel()),
   tools: () => { S.day = todaySerial(); const n = todayModel(S.day).filter(i => i.a.active).length;
-    return `${CFG.vitNotify && !alertsAny() ? '<button class="btn" data-act="alertsOpen" title="Pop-ups for vitals, even with Excel in the background">Alerts window</button>' : ''}<button class="btn" data-act="bays" ${n ? '' : 'disabled'} title="Plan bays and print the Vitals Tracker">Bays &amp; day sheet</button><button class="btn" data-act="copyPull" ${n ? '' : 'disabled'} title="Copy today's kits as a table">Copy med list</button>`; },
+    return `${CFG.vitNotify && !alertsAny() ? '<button class="btn" data-act="alertsOpen" title="Pop-ups for vitals, even with Excel in the background">Alerts window</button>' : ''}<button class="btn" data-act="bays" ${n ? '' : 'disabled'} title="Plan bays and print the Vitals Tracker">Bays &amp; day sheet</button>`; },
   html: () => todayHTML(),
   badge: () => { const n = tdModel().need.length + remsMissToday(); return n ? { n, tone: 'bad' } : null; },
 };
@@ -6815,8 +6844,8 @@ function schModel(){
 const schItem = (name, meta, ctl, rest = '') => `<div class="sitem"><div class="sh"><b>${esc(name)}</b><span class="meta">${meta}</span><span class="ctl">${ctl}</span></div>${rest}</div>`;
 // Button that opens or closes a task's list (the row's one button when the list itself is the work). The row's own
 // "Show details" summary is hidden by the page CSS when this button is there, so there is one toggle, not two.
-function schFold(key, label, open){ const id = 'sch:' + key, on = S.open && Object.prototype.hasOwnProperty.call(S.open, id) ? !!S.open[id] : !!open;
-  return `<button class="btn sm ${schModel().first === key ? 'primary' : 'ghost'}" data-act="schOpen" data-id="${esc(id)}" aria-expanded="${on}">${on ? 'Hide' : label}</button>`; }
+function schFold(key, label, open, cls){ const id = 'sch:' + key, on = S.open && Object.prototype.hasOwnProperty.call(S.open, id) ? !!S.open[id] : !!open;
+  return `<button class="${cls || `btn sm ${schModel().first === key ? 'primary' : 'ghost'}`}" data-act="schOpen" data-id="${esc(id)}" aria-expanded="${on}">${on ? 'Hide' : label}</button>`; }
 // The first open task (top to bottom) gets the primary button; the rest are plain.
 const schBtn = key => schModel().first === key ? 'btn sm primary' : 'btn sm';
 
@@ -6852,7 +6881,7 @@ Object.assign(PAGES.schedule, {
     return `${schPl(n, 'visit')} through ${fmtD(M.m.end, 'dow')} · ${M.nOpen ? schPl(M.nOpen, 'thing') + ' to do first' : 'nothing to do first'}`; },
   tools(){ schSync(); const T = todaySerial(), d = S.schDay; const n = S.A.filter(a => a.date === d && a.active && !a.cancelled).length;
     const on = d === T ? '' : ` (${fmtD(d, 'dow')})`;
-    return `${S.store?.live ? '<button class="btn sm" data-act="upAppt" title="Upload the 1 ESK Ordering - B export">Upload appointment list</button>' : ''}<button class="btn sm" data-act="schBays" ${n ? '' : 'disabled'}>Print day sheet${on}</button><button class="btn sm" data-act="schCopy" ${n ? '' : 'disabled'}>Copy med list${on}</button>`; },
+    return `<button class="btn sm" data-act="schBays" ${n ? '' : 'disabled'}>Print day sheet${on}</button>`; },
   html(){ schSync(); return pageCols('t', actionHTML(), weekHTML()); },
   badge(){ const n = schModel().nOpen; return n ? { n, tone: 'quiet' } : null; },
 });
@@ -6862,7 +6891,6 @@ Object.assign(ACT_SCHEDULE, {
   schAdmin: el => { S.day = +el.dataset.d; S._schSet = S.day; ACT.admin(el); },
   // Day sheet and med list for the day selected on Schedule.
   schBays: el => { S.day = S.schDay ?? todaySerial(); S._schSet = S.day; ACT.bays(el); },
-  schCopy: el => { S.day = S.schDay ?? todaySerial(); S._schSet = S.day; return ACT.copyPull(el); },
   // Open or close a task's list.
   schOpen: el => { const id = el.dataset.id; S.open = S.open || {}; const d = [...document.querySelectorAll('details[data-open]')].find(x => x.dataset.open === id); S.open[id] = !(d ? d.open : S.open[id]); if (id === 'sch:sched'){ CFG.schedOpen = S.open[id]; saveLocal(); } render(); },
 });
@@ -7022,12 +7050,14 @@ function invDisposeHTML(){
 }
 PAGES.inventory = {
   label: 'Meds',
-  title: () => 'Meds',
+  title: () => 'Medication Inventory',
   sub(){
     const a = invAuditInfo(); const open = S.K.filter(k => k.openOrder).length; const ex = S.K.filter(k => k.needsDisposal).length; const pa = S.K.filter(k => k.partialOpen).length;
     return [a.done ? 'Daily audit done' : 'Daily audit not done', open ? `${invPl(open, 'kit')} on order` : '', ex ? `${ex} expired` : '', pa ? `${pa} partial` : ''].filter(Boolean).join(' · ');
   },
-  tools: () => '',
+  // the sections sit in the header beside the search, like Today's Bays & day sheet
+  tools(){ const sec = MED_SECS.some(([k]) => k === S.medSec) ? S.medSec : 'inv', n = ordTabs().reduce((t, x) => t + x.n, 0);
+    return `<div class="inv-secs" role="group" aria-label="Medication Inventory sections">${MED_SECS.map(([k, l]) => `<button class="btn${sec === k ? ' on' : ''}" data-act="medSec" data-v="${k}" aria-pressed="${sec === k}">${l}${k === 'order' && n ? `<span class="badge">${n}</span>` : ''}</button>`).join('')}</div>`; },
   html: () => invShellHTML(),
   badge(){ const n = invRoutine().filter(s => !s.done).length; return n ? { n, tone: 'bad' } : null; },
 };
@@ -7141,15 +7171,15 @@ function ptHistory(mrn){
 function ptHistRow(h){
   const v = h.v || {}, vit = v.vit || {}, bp = w => vit[w]?.bp ? esc(vit[w].bp) : '—';
   const chair = v.start != null && v.out?.at != null ? (m => `${Math.floor(m / 60)} h ${m % 60} min`)(Math.max(0, v.out.at - v.start)) : '—';
-  const st = v.out?.at != null ? `Discharged ${fmtT(v.out.at)}` : h.a ? (h.a.marked ? 'Cancelled in the tracker' : h.a.status || '') : 'Kit given';   // a kit marked administered with no row on the appointment list for that date
+  const st = v.out?.at != null ? `Discharged ${fmtT(v.out.at)}` : h.a ? (h.a.marked ? 'Cancelled in the tracker' : h.a.status || '') : 'Kit administered';   // a kit marked administered with no row on the appointment list for that date
   const tone = h.k || v.out ? 'ok' : /cancel|no.?show/i.test(st) ? 'bad' : /kept/i.test(st) ? 'ok' : '';
   const by = v.out?.by || vit.init?.by || h.k?.tech || '';
   const td = (l, v, num) => `<td class="${num ? 'num' : ''}${v === '—' ? ' nil' : ''}" data-l="${l}">${v}</td>`;   // nil cells fold away in the pane
-  return `<tr>${td('Date', `${fmtD(h.date, 'dow')}${h.time != null ? ` <span class="muted">${fmtT(h.time)}</span>` : ''}`)}${td('Visit', h.a ? esc(h.a.isStart ? 'Start' : h.a.isEFU ? 'Follow-up' : h.a.event || 'Treatment') : '—')}${td('Status', st ? tag(tone, st) : '—')}${td('Kit given', h.k ? `${h.k.admin != null ? esc(String(h.k.admin)) + ' mg · ' : ''}<span class="mono">SN …${esc(String(h.k.serial || '').slice(-5) || '—')}</span>` : '—')}${td('BP', ['init', 'mid', 'fin'].some(w => vit[w]?.bp) ? ['init', 'mid', 'fin'].map(bp).join(' · ') : '—')}${td('In chair', chair)}${td('By', esc(by) || '—')}</tr>`;
+  return `<tr>${td('Date', `${fmtD(h.date, 'dow')}${h.time != null ? ` <span class="muted">${fmtT(h.time)}</span>` : ''}`)}${td('Visit', h.a ? esc(h.a.isStart ? 'Start' : h.a.isEFU ? 'Follow-up' : h.a.event || 'Treatment') : '—')}${td('Status', st ? tag(tone, st) : '—')}${td('Kit administered', h.k ? `${h.k.admin != null ? esc(String(h.k.admin)) + ' mg · ' : ''}<span class="mono">SN …${esc(String(h.k.serial || '').slice(-5) || '—')}</span>` : '—')}${td('BP', ['init', 'mid', 'fin'].some(w => vit[w]?.bp) ? ['init', 'mid', 'fin'].map(bp).join(' · ') : '—')}${td('In chair', chair)}${td('By', esc(by) || '—')}</tr>`;
 }
 function ptHistoryHTML(mrn){
-  const H = ptHistory(mrn); if (!H.length) return '<div class="muted small">No past visits on the appointment list and no kits given.</div>';
-  const head = '<thead><tr><th>Date</th><th>Visit</th><th>Status</th><th>Kit given</th><th title="Initial · 40-min · final">BP: initial · 40-min · final</th><th>In chair</th><th>By</th></tr></thead>';
+  const H = ptHistory(mrn); if (!H.length) return '<div class="muted small">No past visits on the appointment list and no kits administered.</div>';
+  const head = '<thead><tr><th>Date</th><th>Visit</th><th>Status</th><th>Kit administered</th><th title="Initial · 40-min · final">BP: initial · 40-min · final</th><th>In chair</th><th>By</th></tr></thead>';
   const first = H.slice(0, 8), more = H.slice(8); const id = 'pth:' + mrn;
   return `<div class="tw"><table class="t rt pthist">${head}<tbody>${first.map(ptHistRow).join('')}</tbody></table></div>
     ${more.length ? `<details class="fold" data-open="${esc(id)}" ${S.open?.[id] ? 'open' : ''}><summary>Show ${more.length} older</summary><div class="tw"><table class="t rt pthist">${head}<tbody>${more.map(ptHistRow).join('')}</tbody></table></div></details>` : ''}
@@ -8513,6 +8543,7 @@ function setDraftSaved(){
     if (id === 'sVitS') return CFG.vitSound === x;
     if (id === 'sVitA') return String(CFG.vitAhead ?? 5) === String(x);
     if (id === 'sFull') return !!CFG.autoFull === x;
+    if (id === 'sPull') return !adminOn() || schPulledOn() === x;
     if (id === 'sAuto') return !S.store?.live || autoPaneOf(S.shared, S.store.getDoc(AUTO_SHOW)) === x;
     return true;
   });
@@ -8629,6 +8660,7 @@ function settingsHTML(){
     <div class="set-grid">
       <div class="set-f wide"><label class="lbl" for="sMedInv">Medication Inventory Tracker link</label><input id="sMedInv" class="fld" value="${esc(val('sMedInv', (S.shared || {}).medInvUrl || ''))}" placeholder="Paste the SharePoint link to Medication Inventory Tracker.xlsx"><div class="set-hint">Used for the link on the Tx report and the documentation checklist. Starts with https://</div></div>
     </div>
+    <label class="check"><input type="checkbox" id="sPull" ${on('sPull', schPulledOn())} ${adminOn() ? '' : 'disabled'}><span class="l">Show “Pulled” in the Schedule status filter<small>${adminOn() ? 'For everyone in this workbook.' : 'Admin only: unlock Admin to change it.'}</small></span></label>
     ${live ? `<label class="check"><input type="checkbox" id="sAuto" ${on('sAuto', autoPaneOf(S.shared, S.store.getDoc(AUTO_SHOW)))}><span class="l">Open this panel automatically whenever this workbook opens<small>For anyone with the add-in.${autoAny(S.profiles, CFG.profKey, CFG.autoFull) ? ' It also opens by itself while anyone has “Open in full screen whenever I open this workbook” on.' : ''}</small></span></label>` : ''}
     ${factsDL([['Templates & chairs', `${c.chairs ? `${c.chairs} chair${c.chairs === 1 ? '' : 's'}, ${chairWk} visits a week` : 'Chairs not set'} · ${tmplWk ? `${tmplWk} template slots a week` : 'no templates yet'} <button class="linkbtn" data-act="capEdit">Edit…</button>`]])}
     ${bayMapSetHTML()}
@@ -8816,7 +8848,7 @@ function admVisitHTML(){
     const steps = [b('start', 'Clear room time', v.start != null), b('adm', 'Clear dose time', v.adm != null), b('bay', 'Clear bay', v.bay), b('out', 'Undo discharge', v.out), b('mv', 'Undo move', v.mv),
       b('vit:init', 'Clear initial vitals', v.vit?.init), b('vit:mid', `Clear ${CFG.vitalsMin || 40}-min vitals`, v.vit?.mid), b('vit:fin', 'Clear final vitals', v.vit?.fin), b('rechk', 'Remove last recheck', (v.rechk || []).length),
       b('em', 'Clear emergency responses', v.em && Object.keys(v.em).length), b('pc', it?.adminKit?.test ? 'Undo test dose' : 'Undo provider dose confirmation', v.pc || it?.adminKit?.test)].filter(Boolean).join('');
-    const prn = (v.prnOrd || []).map(o => `<div class="adm-row"><span><b>${esc(o.med)} ${esc(o.dose)}</b> <span class="muted">${esc({ cx: 'cancelled', no: 'declined', ack: 'given', ok: 'approved', req: 'requested', ord: 'ordered' }[prnStep(o)])}</span></span>
+    const prn = (v.prnOrd || []).map(o => `<div class="adm-row"><span><b>${esc(o.med)} ${esc(o.dose)}</b> <span class="muted">${esc({ cx: 'cancelled', no: 'declined', ack: 'administered', ok: 'approved', req: 'requested', ord: 'ordered' }[prnStep(o)])}</span></span>
       ${prnStep(o) !== 'ord' && prnStep(o) !== 'req' ? `<button class="btn ghost sm" data-act="admPrn" data-k="${esc(key)}" data-o="${esc(o.id)}" data-w="reopen">Reopen</button>` : ''}<button class="btn ghost sm" data-act="admPrn" data-k="${esc(key)}" data-o="${esc(o.id)}" data-w="del">Delete</button></div>`).join('');
     const snaps = (S._vlogRows || []).filter(r => r.key === key && r.snap).sort((x, y) => y.at.localeCompare(x.at)).slice(0, 12);
     body = `<div class="adm-acts">${steps || '<span class="small muted">Nothing recorded on this visit yet.</span>'}</div>
@@ -8974,7 +9006,7 @@ const ACT = {
   copyPull: async () => {
     const items = todayModel(S.day).filter(i => i.a.active && (i.adminKit || i.suggest));
     const H = ['Time', 'Patient', 'MRN', 'mg', 'Pharmacy', 'Serial', 'Lot', 'Use by', 'Status'];
-    const R = items.map(i => { const k = i.adminKit || i.suggest; return [fmtT(i.a.time), nm(i.a.mrn), i.a.mrn, k.recv, PH_LABEL[k.pharm] + ' safe', k.serial, k.lot, fmtD(k.expDate, 'full'), i.adminKit ? 'Given' : 'On hand']; });
+    const R = items.map(i => { const k = i.adminKit || i.suggest; return [fmtT(i.a.time), nm(i.a.mrn), i.a.mrn, k.recv, PH_LABEL[k.pharm] + ' safe', k.serial, k.lot, fmtD(k.expDate, 'full'), i.adminKit ? 'Administered' : 'On hand']; });
     const ok = await copyText([H, ...R].map(r => r.join('\t')).join('\n'), `<table border="1">${[H, ...R].map(r => `<tr>${r.map(v => `<td>${esc(v)}</td>`).join('')}</tr>`).join('')}</table>`);
     toast(ok ? 'ok' : 'bad', ok ? 'Copied.' : 'Couldn’t copy — use Print instead.');
   },
@@ -9090,7 +9122,8 @@ const ACT = {
   dayCancel: () => dayChoice('cancel'), dayKeep: () => dayChoice('keep'), dayClear: () => dayChoice('clear'),
   range: el => { S.range = el.dataset.v; if (S.range === 'week' && S.fSt !== 'all' && !['attention','pulled','done','sched'].includes(S.fSt)) S.fSt = 'all'; if (S.range === 'day' && ['avail','ordered','need','pulled'].includes(S.fSt)) S.fSt = 'all'; if (S.range === 'week' && ['onhand','check','bad'].includes(S.fSt)) S.fSt = 'all'; render(); },
   gotoDay: el => { S.day = +el.dataset.d; S.range = 'day'; render(); },
-  fClear: () => { S.fQ = ''; S.fPh = 'all'; S.fSt = 'all'; S.sortBy = 'time'; render(); },
+  fClear: () => { S.fQ = ''; S.fPh = 'all'; S.fSt = 'all'; S.sortBy = 'time'; S.schSort = null; render(); },
+  schSortBy: el => { const c = el.dataset.v, cur = schSortOf(); S.schSort = cur.c === c ? { c, dir: -cur.dir } : { c, dir: 1 }; if (S.schSort.c === 'time' && S.schSort.dir === 1) S.schSort = null; render(); },
   winReset: () => { S.win = defaultWindow(); render(); },
   recvGo: el => { const k = S.K.find(x => x.id === el.dataset.id); if (!k) return; medGo('receive', null, true); S.recvPharm = k.pharm === 'BESSE' ? 'Besse' : 'Genoa'; S.rcvFirst = k.id; S.recvMsg = null; render(); setTimeout(() => $('#scanRecv')?.focus(), 30); },
   fuLog: el => openFollowUp(el.dataset.id),
@@ -9109,6 +9142,7 @@ const ACT = {
     document.querySelectorAll('[data-cfg]').forEach(el => { const k = el.dataset.cfg; typed[k] = el.type === 'number' ? Math.max(1, +el.value || DEF[k]) : el.value.trim(); });
     for (const [k, v] of Object.entries(typed)) if (!ck.has(k)) CFG[k] = v;   // your own settings; the clinic's go to the workbook below
     const mi = $('#sMedInv'); if (mi){ const u = mi.value.trim(); if (u !== ((S.shared || {}).medInvUrl || '')){ if (u && !/^https:\/\//i.test(u)) return toast('warn', 'The Medication Inventory link should start with https://'); S.shared = { ...(S.shared || {}), medInvUrl: u }; await S.store.setDoc('eskShared', S.shared); } }
+    const sp = $('#sPull'); if (sp && !sp.disabled && adminOn() && sp.checked !== schPulledOn()){ S.shared = { ...((await S.store.freshDoc?.('eskShared')) || S.shared || {}), showPulled: sp.checked }; await S.store.setDoc('eskShared', S.shared); }
     const sn = $('#sSnd'); if (sn){ const o = sndParse(sn.value); if (sndFormat(o) !== sndFormat((S.shared || {}).soundLinks)){ if (Object.values(o).some(u => !/^https:\/\//i.test(u))) return toast('warn', 'Sound links should start with https://'); S.shared = { ...(S.shared || {}), soundLinks: o }; for (const k of Object.keys(soundUrl)) delete soundUrl[k]; await S.store.setDoc('eskShared', S.shared); } }
     // The clinic's settings, one set for everyone: Admin saves any of them; anyone else only fills a field the workbook still has blank.
     const sh0 = S.shared || {}, cur = wbClinic(), admWb = adminOn() && !!$('#sV40');
@@ -9375,7 +9409,7 @@ function applyDocs(){
 function syncLagNote(){
   S._lagSeen = S._lagSeen || new Set(); const T = todaySerial(), now = Date.now(), first = !S._lagInit; S._lagInit = true;
   for (const [key, v] of Object.entries(S.visit || {})){ if (Number(key.split('|')[1]) !== T) continue;
-    for (const o of v.prnOrd || []) for (const [st, ts] of [['PRN ' + (o.req ? 'request' : 'order'), o.req?.ts || o.ts], ['PRN approved', o.ok?.ts], ['PRN declined', o.no?.ts], ['PRN given', o.ack?.ts]]){
+    for (const o of v.prnOrd || []) for (const [st, ts] of [['PRN ' + (o.req ? 'request' : 'order'), o.req?.ts || o.ts], ['PRN approved', o.ok?.ts], ['PRN declined', o.no?.ts], ['PRN administered', o.ack?.ts]]){
       if (!ts) continue; const id = key + o.id + st; if (S._lagSeen.has(id)) continue; S._lagSeen.add(id);
       if (!first && now - ts < 600000) (S.syncLags = S.syncLags || []).push({ what: st, s: Math.max(0, Math.round((now - ts) / 1000)) }); } }
   if (S.syncLags?.length > 6) S.syncLags = S.syncLags.slice(-6);
