@@ -3923,7 +3923,9 @@ function actionHTML(){
   rows.push(schedHTML(), startsHTML(), adminHTML(), ...cmTaskRows());
   // 10. Daily audit
   const la = M.la, aud = S.aud && S.aud.date === isoOf(T) ? S.aud : null; const lastAt = aud?.scans?.length ? Math.max(...aud.scans.map(x => x.at || 0)) : 0;
-  rows.push(la.date === T ? taskRow({ t: 'Daily audit', id: 'sch:audit', done: true, d: `Done today${lastAt ? ' ' + new Date(lastAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}${aud?.a1 ? ' by ' + esc(aud.a1) : la.src ? ' (' + esc(la.src) + ')' : ''}` })
+  const ai = invAuditInfo();
+  rows.push(ai.done ? taskRow({ t: 'Daily audit', id: 'sch:audit', done: true, d: `Done today${lastAt ? ' ' + new Date(lastAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}${aud?.a1 ? ' by ' + esc(aud.a1) : la.src ? ' (' + esc(la.src) + ')' : ''}` })
+    : ai.started ? taskRow({ t: 'Daily audit', id: 'sch:audit', tone: 'warn', d: `Incomplete · ${ai.got} of ${schPl(ai.exp, 'kit')} scanned · ${ai.exp - ai.got} not scanned`, btn: B('audit', true, 'Continue audit', 'data-act="goInv" data-v="audit"') })
     : taskRow({ t: 'Daily audit', id: 'sch:audit', d: `Not done yet today${la.date != null ? ` · last audit ${fmtD(la.date)}` : ''}`, btn: B('audit', true, 'Start audit', 'data-act="goInv" data-v="audit"') }));
   return `<section class="card schtasks"><h3>Before these visits</h3><div class="small muted lede">Next 3 business days, through ${end}. Day-of items (consent, MADRS collected, booked through) are in Today, under This visit.</div>
     <div class="tasks">${rows.join('')}</div>${snzFoot(M.nSnz)}</section>`;
@@ -5379,7 +5381,8 @@ function auditModel(A = auditState()){
 function auditHTML(){
   const m = auditModel(); const A = m.A; const hasWeekly = !!S.tables.audit;
   const pt = k => k ? esc(kitWho(k)) : '—'; const nTab = m.rows.filter(r => r.sc.tab).length, hd = S.tables.daily ? toSerial(dailyHdrVal('date')) : null;
-  const tabMsg = nTab ? `<div class="msg info small">${invPl(nTab, 'scan')} typed on the Daily Count tab ${nTab === 1 ? 'is' : 'are'} included${String(dailyHdrVal('a1') ?? '').trim() ? ` (Auditor 1 on the tab: ${esc(String(dailyHdrVal('a1')).trim())})` : ''}. The tab is read again whenever it changes.</div>`
+  const ask = dailyIsToday() && S.dailyDay !== isoOf(todaySerial()) && dailyRows().length;   // not chosen yet: continue the tab's count or restart it
+  const tabMsg = nTab ? `<div class="msg info small">${invPl(nTab, 'scan')} typed on the Daily Count tab ${nTab === 1 ? 'is' : 'are'} included${String(dailyHdrVal('a1') ?? '').trim() ? ` (Auditor 1 on the tab: ${esc(String(dailyHdrVal('a1')).trim())})` : ''}. The tab is read again whenever it changes.${ask ? ' <button class="btn sm" data-act="dayAsk">Continue or restart…</button>' : ''}</div>`
     : hd != null && hd !== todaySerial() && dailyRows().length ? `<div class="msg warn small">The Daily Count tab is still dated ${fmtD(hd, 'full')}. Scans typed there count once its Date is today.</div>` : '';
   return `${tabMsg}<div class="card"><div class="inv-ch"><h3>Audit for ${fmtD(todaySerial(), 'full')}</h3><button class="btn sm" data-act="audPrint" ${m.rows.length ? '' : 'disabled'}>Print audit sheet</button><button class="btn sm primary" data-act="audFill" ${m.rows.length && hasWeekly && !A.filled ? '' : 'disabled'}>${A.filled ? 'Filled to Weekly Audit ✓' : 'Fill to Weekly Audit'}</button></div>
     <div class="form2"><div><label class="lbl" for="aud1">Auditor 1</label><input id="aud1" class="fld" data-aud="a1" list="dlAud" value="${esc(A.a1)}"></div><div><label class="lbl" for="aud2">Auditor 2</label><input id="aud2" class="fld" data-aud="a2" list="dlAud" value="${esc(A.a2)}"></div></div>
@@ -5472,18 +5475,24 @@ function dailySheetExtra(A){
   return out;
 }
 function dailyRows(){ const t = S.tables.daily; if (!t) return []; const c = t.cols.scanhere; const out = []; t.values.forEach((v, r) => { const sc = String(v[c] ?? '').trim(); if (sc && !t.isFormula(r, c)) out.push({ r, scan: sc, name: String(v[t.cols.auditornamefirstandlast] ?? '').trim() }); }); return out; }
+// blanksOnly: true = only fill empty cells; 'mine' = also replace the auditor names this user entered (never blank one)
 function dailyHeaderCells(blanksOnly){
   const h = S.dailyHdr; if (!h) return []; const A = auditState(); const T = todaySerial();
   const want = { a1: A.a1 || '', a2: A.a2 || '', date: { date: T }, loc: locName() }; const out = [];
   DH_KEYS.forEach(([k, re], i) => { const lab = String(h.values?.[i]?.[0] ?? ''); const f = h.formulas?.[i]?.[1]; if (!re.test(lab) || isF(f)) return;
-    const cur = h.values[i][1]; if (blanksOnly && String(cur ?? '').trim() !== '') return; const v = want[k]; const same2 = typeof v === 'object' ? toSerial(cur) === v.date : String(cur ?? '').trim() === String(v).trim(); if (!same2) out.push([`C${i + 2}`, v]); });
+    const cur = h.values[i][1]; const have = String(cur ?? '').trim() !== '';
+    if (blanksOnly === 'mine' ? have && (k === 'a1' || k === 'a2' ? !String(want[k] ?? '').trim() : true) : blanksOnly && have) return; const v = want[k]; const same2 = typeof v === 'object' ? toSerial(cur) === v.date : String(cur ?? '').trim() === String(v).trim(); if (!same2) out.push([`C${i + 2}`, v]); });
   return out;
 }
 async function writeDailyHeader(blanksOnly){ const cells = dailyHeaderCells(blanksOnly); if (!cells.length || !S.dailyHdr) return; try { await S.store.setCells(S.dailyHdr.sheet, cells); cells.forEach(([a, v]) => { const i = +a.slice(1) - 2; S.dailyHdr.values[i][1] = typeof v === 'object' ? v.date : v; }); } catch (e){ toast('bad', esc(e.message || String(e))); } }
 // Before the first write of a new day: if the scan table still holds an earlier count, ask before clearing it.
 function ensureDailyDay(){
   const today = isoOf(todaySerial()); if (!S.tables.daily || S.dailyDay === today) return Promise.resolve(true);
-  if (dailyIsToday()) return (async () => { S.dailyDay = today; await S.store.setDoc('eskDailyDay', today); await writeDailyHeader(true); return true; })();   // the tab is already today's count (started on the tab or elsewhere): add to it, never ask to clear it
+  if (dailyIsToday()){   // the tab is already today's count (started on the tab or on another computer)
+    if (!dailyRows().length) return (async () => { S.dailyDay = today; await S.store.setDoc('eskDailyDay', today); await writeDailyHeader(true); return true; })();
+    return new Promise(res => { S.dayRes = res; S.dayMode = 'today'; openModal(dayTodayHTML()); });
+  }
+  S.dayMode = '';
   const old = dailyRows();
   const begin = async clear => { if (clear && old.length){ await S.store.clearCells('daily', old.flatMap(x => [[x.r, S.tables.daily.cols.scanhere, x.scan], ...(x.name ? [[x.r, S.tables.daily.cols.auditornamefirstandlast, x.name]] : [])])); } S.dailyDay = today; await S.store.setDoc('eskDailyDay', today); if (clear && old.length) await reload(true); await writeDailyHeader(); return true; };
   if (!old.length) return begin(false);
@@ -5499,12 +5508,25 @@ function ensureDailyDay(){
       <div class="row" style="margin-top:12px;justify-content:flex-end;flex-wrap:wrap"><button class="btn ghost" data-act="dayCancel">Not now</button><button class="btn" data-act="dayKeep">Keep them, add today’s below</button><button class="btn primary" data-act="dayClear">Clear and start today</button></div>`);
   });
 }
+// Today's count is already on the tab: load it in and keep going, or clear it and start over. The tab's auditor names are
+// replaced only when the box is ticked.
+function dayTodayHTML(){
+  const A = auditState(), rows = dailyRows(), t1 = String(dailyHdrVal('a1') ?? '').trim(), t2 = String(dailyHdrVal('a2') ?? '').trim();
+  const ch = [[A.a1, t1, 'Auditor 1'], [A.a2, t2, 'Auditor 2']].filter(([m, c]) => m && m !== c);   // only names this user entered and that differ
+  const diff = ch.length > 0;
+  return `<h2>Today’s Daily Count is already started</h2>
+    <div>The Daily Count tab is dated today and has <b>${rows.length}</b> scan${rows.length === 1 ? '' : 's'}${t1 ? ` (Auditor 1 on the tab: <b>${esc(t1)}</b>${t2 ? `, Auditor 2: <b>${esc(t2)}</b>` : ''})` : ''}.</div>
+    <div class="small muted" style="margin-top:8px"><b>Continue this count</b> loads those scans in and adds yours below them. <b>Clear and restart</b> empties the Auditor Name and Scan Here cells on the tab (formula columns are left alone) and starts the count over.</div>
+    ${diff ? `<label class="check" style="margin-top:10px"><input type="checkbox" id="dayNames"><span>Put my auditor names on the tab: ${ch.map(([m, c, l]) => `${l} <b>${esc(m)}</b>${c ? ` (instead of ${esc(c)})` : ''}`).join(', ')}</span></label>` : ''}
+    <div class="row" style="margin-top:12px;justify-content:flex-end;flex-wrap:wrap"><button class="btn ghost" data-act="dayCancel">Not now</button><button class="btn" data-act="dayClear">Clear and restart</button><button class="btn primary" data-act="dayCont">Continue this count</button></div>`;
+}
 async function dayChoice(kind){
-  const res = S.dayRes; S.dayRes = null; closeModal(); if (!res) return;
+  const res = S.dayRes, today0 = S.dayMode === 'today', names = !!$('#dayNames')?.checked; S.dayRes = null; S.dayMode = ''; closeModal(); if (!res) return;
   if (kind === 'cancel'){ res(false); toast('warn', 'Scans are kept in the add-in only. Use “Send to Daily Count” when ready.'); render(); return; }
   try { busy('Updating the Daily Count tab…'); const today = isoOf(todaySerial()); const old = dailyRows();
     if (kind === 'clear' && old.length) await S.store.clearCells('daily', old.flatMap(x => [[x.r, S.tables.daily.cols.scanhere, x.scan], ...(x.name ? [[x.r, S.tables.daily.cols.auditornamefirstandlast, x.name]] : [])]));
-    S.dailyDay = today; await S.store.setDoc('eskDailyDay', today); if (kind === 'clear') await reload(true); await writeDailyHeader(); res(true);
+    if (kind === 'clear' && today0){ const A = auditState(); A.scans = A.scans.filter(x => !x.sheet); A.filled = false; await saveAudit(); }   // restart: drop today's earlier scans here too, keep the one being sent now
+    S.dailyDay = today; await S.store.setDoc('eskDailyDay', today); if (kind === 'clear') await reload(true); await writeDailyHeader(today0 ? (names ? 'mine' : true) : undefined); res(true);
   } catch (e){ toast('bad', esc(e.message || String(e))); res(false); } finally { busy(false); }
 }
 async function writeAuditScan(sc){
@@ -6806,7 +6828,7 @@ function schModel(){
   const la = S._la || lastAudit();
   const M = { T, m, idM, idO, idS, idT, idR, idD, idX, idA, remSent, asgCan, asgNone, g, nSched, a, nAdmin, ind, la, nSnz: snzCount(snz) };
   M.open = { order: m.order.length + m.schedMeds.length > 0, transit: m.transit.length > 0, assign: asgCan + asgNone > 0, reassign: m.reassign.length > 0, dispose: m.expired.length > 0,
-    madrs: m.madrs.length > 0 && !remSent, sched: nSched > 0, starts: ind.some(x => x.issues.length), admin: nAdmin > 0, audit: la.date !== T };
+    madrs: m.madrs.length > 0 && !remSent, sched: nSched > 0, starts: ind.some(x => x.issues.length), admin: nAdmin > 0, audit: !invAuditInfo().done };
   M.nOpen = Object.values(M.open).filter(Boolean).length; M.first = Object.keys(M.open).find(k => M.open[k]) || null;
   M.sig = sig; S._schM = M; queueMicrotask(() => { if (S._schM === M) S._schM = null; });
   return M;
@@ -6894,10 +6916,13 @@ function invAuditInfo(){
   const m = auditModel(mine); const A = m.A;
   const sn = at ? at.values.filter((_, r) => toSerial(at.get(r, 'date')) === T && at.get(r, 'scanhere')).length : 0;
   const hd = S.tables.daily ? toSerial(dailyHdrVal('date')) : null, tab = hd === T ? dailyRows().length : 0, tabOld = hd != null && hd !== T && dailyRows().length ? hd : null;
-  const n = m.rows.length; const exp = m.expected.length; const got = exp - m.missing.length;
-  const done = sn > 0 || tab > 0 || (A.scans.length > 0 && (A.filled || (!at && !m.missing.length)));
+  // Complete = every kit the Inventory expects in the locker was scanned today, wherever the scan was entered (here, on the
+  // Daily Count tab, or on the SN Audit tab). Started but short = incomplete, never done.
+  const la = lastAudit(), seen = la.date === T ? la.set : new Set();
+  const n = m.rows.length; const exp = m.expected.length; const got = m.expected.filter(k => seen.has(k.serialN)).length;
+  const started = sn > 0 || tab > 0 || A.scans.length > 0, done = started && got === exp;
   const last = A.scans.length ? Math.max(...A.scans.map(x => x.at || 0)) : null;
-  return { m, A, n, exp, got, sn, tab, tabOld, by: String(dailyHdrVal('a1') ?? '').trim() || A.a1, done, last };
+  return { m, A, n, exp, got, sn, tab, tabOld, by: String(dailyHdrVal('a1') ?? '').trim() || A.a1, started, done, last };
 }
 // ---- ordering, per pharmacy (Settings › Admin › Pharmacies) ----
 // Pharmacies the ordering screens list: the configured ones, with Besse (clinic stock) added if it was left off the list.
@@ -6954,9 +6979,9 @@ function ordItems(T){
 function invRoutine(){
   const T = todaySerial(); const out = [];
   { const a = invAuditInfo(); const fl = a.m.flags;
-    out.push({ k: 'audit', t: 'Daily audit', done: a.done, tone: '', b: a.n ? 'Continue audit' : 'Start audit',
+    out.push({ k: 'audit', t: 'Daily audit', done: a.done, tone: a.started && !a.done ? 'warn' : '', b: a.started ? 'Continue audit' : 'Start audit',
       d: a.done ? (a.tab ? `On the Daily Count tab · ${invPl(a.tab, 'scan')}${a.by ? ' · ' + esc(a.by) : ''}${a.exp ? ` · ${a.got} of ${invPl(a.exp, 'kit')}` : ''}` : a.A.scans.length ? `Done${a.last ? ' ' + invClock(a.last) : ''}${a.A.a1 ? ' by ' + esc(a.A.a1) : ''}${fl ? ' · ' + invPl(fl, 'flag') : ''}` : `On SN Audit · ${invPl(a.sn, 'scan')}`)
-        : a.n ? `${a.got} of ${invPl(a.exp, 'kit')} scanned${fl ? ' · ' + invPl(fl, 'flag') : ''}` : `Not done yet today · ${invPl(a.exp, 'kit')} to scan${a.tabOld != null ? ` · Daily Count tab still dated ${fmtD(a.tabOld)}` : ''}` }); }
+        : a.started ? `Incomplete · ${a.got} of ${invPl(a.exp, 'kit')} scanned · ${a.exp - a.got} not scanned${a.tab ? ' · on the Daily Count tab' : ''}` : `Not done yet today · ${invPl(a.exp, 'kit')} to scan${a.tabOld != null ? ` · Daily Count tab still dated ${fmtD(a.tabOld)}` : ''}` }); }
   { const open = S.K.filter(k => k.openOrder); const nb = open.filter(k => k.pharm === 'BESSE').length; const ng = open.length - nb;
     const holds = (S.rcvHold || []).length; const today = S.K.filter(k => k.isReceived && k.received === T).length;
     const parts = []; if (open.length) parts.push(`${invPl(open.length, 'kit')} on order${nb && ng ? ` (${ng} Genoa or specialty, ${nb} Besse)` : nb ? ' from Besse' : ''}`); if (holds) parts.push(`${invPl(holds, 'scan')} set aside`);
@@ -7025,7 +7050,7 @@ PAGES.inventory = {
   title: () => 'Meds',
   sub(){
     const a = invAuditInfo(); const open = S.K.filter(k => k.openOrder).length; const ex = S.K.filter(k => k.needsDisposal).length; const pa = S.K.filter(k => k.partialOpen).length;
-    return [a.done ? 'Daily audit done' : 'Daily audit not done', open ? `${invPl(open, 'kit')} on order` : '', ex ? `${ex} expired` : '', pa ? `${pa} partial` : ''].filter(Boolean).join(' · ');
+    return [a.done ? 'Daily audit done' : a.started ? 'Daily audit incomplete' : 'Daily audit not done', open ? `${invPl(open, 'kit')} on order` : '', ex ? `${ex} expired` : '', pa ? `${pa} partial` : ''].filter(Boolean).join(' · ');
   },
   tools: () => '',
   html: () => invShellHTML(),
@@ -8107,7 +8132,7 @@ PAGES.compliance = {
   label: 'Compliance',
   title: () => 'Compliance <span>daily audit, REMS, benefits</span>',
   sub: () => { const r = cmRems().filter(s => s.st === 'needre').length, c = cmBidf().filter(s => s.cov.flag).length, k = remsCall();
-    return [invAuditInfo().done ? '' : 'Daily audit not done', r ? `${r} to re-enroll` : '', c ? `${c} coverage change${c === 1 ? '' : 's'}` : '', k.st === 'due' ? 'REMS call due' : ''].filter(Boolean).join(' · ') || 'Nothing waiting'; },
+    return [(a => a.done ? '' : a.started ? 'Daily audit incomplete' : 'Daily audit not done')(invAuditInfo()), r ? `${r} to re-enroll` : '', c ? `${c} coverage change${c === 1 ? '' : 's'}` : '', k.st === 'due' ? 'REMS call due' : ''].filter(Boolean).join(' · ') || 'Nothing waiting'; },
   tools: () => '<button class="btn" data-act="cmXlsx">Download…</button>',
   html: () => complianceHTML(),
   badge: () => { if (!S.loaded) return null; const n = cmRems().filter(s => s.st === 'needre').length + cmBidf().filter(s => s.cov.flag).length + (remsCall().st === 'due' ? 1 : 0) + (invAuditInfo().done ? 0 : 1); return n ? { n } : null; },
@@ -9087,7 +9112,8 @@ const ACT = {
     try { busy('Removing from the Daily Count tab…'); await S.store.clearCells('daily', [[x.r, t.cols.scanhere, x.scan], ...(x.name ? [[x.r, t.cols.auditornamefirstandlast, x.name]] : [])]); await reload(true); } catch (e){ toast('bad', esc(e.message || String(e))); } finally { busy(false); } render(); },
   audRemove: async el => { const A = auditState(); const sc = A.scans[+el.dataset.i]; try { if (sc?.sheet){ busy('Removing from the Daily Count tab…'); await removeDailyRow(sc); await reload(true); } } catch (e){ toast('bad', esc(e.message || String(e))); busy(false); return; } finally { busy(false); } const B = auditState(); const j = B.scans.findIndex(x => x.at === sc?.at && x.raw === sc?.raw); if (j >= 0) B.scans.splice(j, 1); (B.removed = B.removed || []).push(`${sc?.at}|${sc?.raw}`); await saveAudit(); render(); },
   audSync: () => { const A = auditState(); if (!A.a1){ toast('warn', 'Enter Auditor 1 first.'); return; } A.scans.filter(x => !x.sheet).forEach(sc => S.scanQ.push({ k: 'aud', sc })); runScanQ(); render(); },
-  dayCancel: () => dayChoice('cancel'), dayKeep: () => dayChoice('keep'), dayClear: () => dayChoice('clear'),
+  dayCancel: () => dayChoice('cancel'), dayKeep: () => dayChoice('keep'), dayClear: () => dayChoice('clear'), dayCont: () => dayChoice('cont'),
+  dayAsk: async () => { await ensureDailyDay(); render(); },
   range: el => { S.range = el.dataset.v; if (S.range === 'week' && S.fSt !== 'all' && !['attention','pulled','done','sched'].includes(S.fSt)) S.fSt = 'all'; if (S.range === 'day' && ['avail','ordered','need','pulled'].includes(S.fSt)) S.fSt = 'all'; if (S.range === 'week' && ['onhand','check','bad'].includes(S.fSt)) S.fSt = 'all'; render(); },
   gotoDay: el => { S.day = +el.dataset.d; S.range = 'day'; render(); },
   fClear: () => { S.fQ = ''; S.fPh = 'all'; S.fSt = 'all'; S.sortBy = 'time'; render(); },
