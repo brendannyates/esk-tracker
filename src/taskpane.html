@@ -946,7 +946,34 @@ button.doc{cursor:pointer} button.doc:hover{background:color-mix(in srgb,var(--s
 .pg-inventory .inv-routine .task[aria-current="true"] + .task{border-top-color:transparent}
 .pg-inventory .inv-routine .task.bad:not(.done) .d{color:var(--bad)}
 .pg-inventory .inv-routine .task.warn:not(.done) .d{color:var(--warn)}
-.pg-inventory .inv-routine .task.done>.d{white-space:normal}
+.pg-inventory .inv-routine .task.done>.d{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.pg-inventory .inv-routine .task.done>.t{max-width:none}
+.pg-inventory .inv-routine .task.inv-step{cursor:pointer}
+.pg-inventory .inv-routine .task.inv-step:not(.done):hover{background:var(--surface2);margin:0 -12px;padding-left:12px;padding-right:12px;border-radius:12px}
+.pg-inventory .inv-routine .task.done{opacity:.62;padding:6px 0}
+.pg-inventory .inv-routine .task.done:hover{opacity:.9}
+.pg-inventory .inv-routine .task.done>.d,.pg-inventory .inv-routine .task.done>.t{font-size:13px}
+.pg-inventory .inv-secs{flex:1 1 auto}
+.pg-inventory .inv-secs .badge,.pg-inventory .ord-phs .badge,.pg-compliance .seg .badge{margin-left:6px}
+.pg-inventory .ord-phs{margin:0 0 6px}
+.pg-inventory .ord-meta{margin:4px 2px 12px}
+.pg-inventory .inv-sum{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.pg-inventory .inv-sumb{min-height:40px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);font:inherit;font-size:14px;cursor:pointer;text-align:left}
+.pg-inventory .inv-sumb b{font-weight:600}
+.pg-inventory .inv-sumb.warn b{color:var(--warn)} .pg-inventory .inv-sumb.bad b{color:var(--bad)}
+.pg-inventory .inv-sumb.on{border-color:var(--ink);background:var(--surface2)}
+.pg-inventory .inv-sum + .card{margin-bottom:16px}
+.pg-inventory table.inv-kits th{padding:0}
+.pg-inventory .thsort{display:inline-flex;align-items:center;gap:4px;min-height:40px;width:100%;padding:0 10px;border:0;background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer;text-align:left;white-space:nowrap}
+.pg-inventory .thsort .sa{color:var(--muted);font-size:11px}
+.pg-inventory th[aria-sort] .thsort .sa{color:var(--ink)}
+.pg-inventory .ph-dirs{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.pg-inventory .ph-dir .tiles{grid-template-columns:repeat(3,1fr);gap:8px;margin:6px 0 10px}
+.pg-inventory .ph-dir .tile{padding:8px 10px}
+.pg-inventory .pg-pharmacy{margin-top:4px}
+.pg-inventory .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.inv-hist{list-style:none;margin:6px 0 4px;padding:0;display:grid;gap:4px;font-size:14px}
+.inv-hist .ih-d{display:inline-block;min-width:88px;color:var(--muted);font-variant-numeric:tabular-nums}
 .pg-inventory .inv-ws > .card + .card{margin-top:16px}
 .pg-inventory .inv-wshead{display:flex;align-items:center;gap:12px;min-height:44px;margin:18px 2px 8px}
 .pg-inventory .inv-wst{margin:0;font-size:17px;font-weight:600;color:var(--ink)}
@@ -2525,7 +2552,7 @@ function DemoStore(){
 const S = {
   store:null, tables:{}, ref:{}, besse:null, besseSheet:null, P:[], A:[], K:[], byMrn:new Map(), loaded:false, loadErr:null,
   view:'today', day:todaySerial(), orderDate:todaySerial(), win:null, pull:{},
-  patQ:'', patAll:false, invTab:'stock', openDays:new Set(), range:'day', fPh:'all', fSt:'all', fQ:'', sortBy:'time', invFilter:'attention', invQ:'', recvPharm:'Genoa', rcvFirst:null, recvMsg:null, rcvLog:[], rcvHold:[], scanQ:[], scanBusy:null,
+  patQ:'', patAll:false, medSec:'inv', invFocus:'', medOpen:false, invSort:null, ordPh:'', openDays:new Set(), range:'day', fPh:'all', fSt:'all', fQ:'', sortBy:'time', invFilter:'attention', invQ:'', recvPharm:'Genoa', rcvFirst:null, recvMsg:null, rcvLog:[], rcvHold:[], scanQ:[], scanBusy:null,
   todayMsg:null, genoaSel:new Set(), ov:{}, loadedAt:null,
 };
 
@@ -2900,29 +2927,33 @@ function findByScan(raw){
 // ---------- re-assign a labeled Besse kit ----------
 function openReassign(id){
   const r = reassignModel().find(x => x.k.id === id); const k = S.K.find(x => x.id === id); if (!k) return;
+  if (k.pharm !== 'BESSE' || !k.available) return toast('warn', 'Only Besse clinic stock that is still on hand can be assigned to another patient. Genoa and specialty kits are filled for one patient.');
   const T = todaySerial();
   const opts = S.A.filter(a => a.active && a.date >= T && a.date <= (k.expDate ?? T + 30) && a.mrn !== k.mrn && apptInfo(a).pharm === 'BESSE' && apptInfo(a).mg === k.recv).sort((a, b) => a.date - b.date || (a.time ?? 0) - (b.time ?? 0));
   const seen = new Set(); const uniq = opts.filter(a => !seen.has(a.mrn) && seen.add(a.mrn));
-  S.re = { id, to: r?.target?.mrn || uniq[0]?.mrn || '', ok: false };
+  const has = mrn => S.K.some(y => y.id !== k.id && besseOwner(y) === mrn && y.available && y.recv === k.recv);   // already has a labeled kit for that dose
+  S.re = { id, to: r?.target?.mrn || uniq.find(a => !has(a.mrn))?.mrn || uniq[0]?.mrn || '', ok: false };
   const toA = mrn => uniq.find(a => a.mrn === mrn);
   const draw = () => {
     const a = toA(S.re.to); const newName = S.re.to ? nm(S.re.to) : '';
-    const { out } = changesFor('kits', { mrn: S.re.to ? mrnVal(S.re.to) : '', comments: `${newName} | Re-assigned from ${nm(k.mrn)} ${fmtD(T)} by ${CFG.me || 'PCT'}` });
-    openModal(`<h2>Re-assign Besse kit</h2>
-      <div class="small">${kitLine(k)}</div><div class="small muted">Labeled for <b>${esc(nm(k.mrn))}</b> (MRN ${esc(k.mrn)}) · ${(() => { const n = S.A.filter(x => x.mrn === k.mrn && x.active && x.date >= T).sort((x, y) => x.date - y.date)[0]; return n ? 'next visit ' + fmtD(n.date, 'dow') : 'no visit booked'; })()}</div>
-      <label class="lbl" for="reTo">Re-assign to</label>
-      <select id="reTo" class="fld" data-re="to">${uniq.length ? uniq.map(x => `<option value="${esc(x.mrn)}" ${x.mrn === S.re.to ? 'selected' : ''}>${esc(nm(x.mrn))} · MRN ${esc(x.mrn)} · ${fmtD(x.date, 'dow')} ${fmtT(x.time)}${S.K.some(y => besseOwner(y) === x.mrn && y.available && y.recv === k.recv) ? ' (already has a labeled kit)' : ''}</option>`).join('') : '<option value="">No Besse appointment before this kit expires</option>'}</select>
-      <label class="check" style="margin-top:12px"><input type="checkbox" id="reOk" ${S.re.ok ? 'checked' : ''}><span><b>I re-labeled this kit</b> for ${esc(newName || '—')} (MRN, name and received date ${fmtD(k.received, 'full')}) and crossed out the old label.</span></label>
+    const { out } = changesFor('kits', { mrn: S.re.to ? mrnVal(S.re.to) : '', comments: reComment(k, S.re.to, T) });
+    openModal(`<h2>${k.mrn ? 'Re-assign' : 'Assign'} Besse kit</h2>
+      <div class="small">${kitLine(k)}</div><div class="small muted">${k.mrn ? `Labeled for <b>${esc(nm(k.mrn))}</b> (MRN ${esc(k.mrn)})` : `<b>${KIT_NONE}</b>`} · use by ${fmtD(k.expDate)} · ${k.mrn ? (() => { const n = S.A.filter(x => x.mrn === k.mrn && x.active && x.date >= T).sort((x, y) => x.date - y.date)[0]; return n ? 'next visit ' + fmtD(n.date, 'dow') : 'no visit booked'; })() : 'pick a visit before it expires'}</div>
+      <label class="lbl" for="reTo">${k.mrn ? 'Re-assign to' : 'Assign to'}</label>
+      <select id="reTo" class="fld" data-re="to">${uniq.length ? uniq.map(x => `<option value="${esc(x.mrn)}" ${x.mrn === S.re.to ? 'selected' : ''}>${esc(nm(x.mrn))} · MRN ${esc(x.mrn)} · ${fmtD(x.date, 'dow')} ${fmtT(x.time)}${has(x.mrn) ? ' (already has a labeled kit)' : ''}</option>`).join('') : '<option value="">No Besse appointment before this kit expires</option>'}</select>
+      <label class="check" style="margin-top:12px"><input type="checkbox" id="reOk" ${S.re.ok ? 'checked' : ''}><span><b>I ${k.mrn ? 're-labeled' : 'labeled'} this kit</b> for ${esc(newName || '—')} (MRN, name and received date ${fmtD(k.received, 'full')})${k.mrn ? ' and crossed out the old label' : ''}.</span></label>
       <div class="writes"><b>Will write to Inventory row ${k.r + 3}:</b>${describe('kits', out)}</div>
-      <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="reSave" ${S.re.ok && S.re.to ? '' : 'disabled'}>Confirm re-label &amp; re-assign</button></div>`);
+      <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="reSave" ${S.re.ok && S.re.to ? '' : 'disabled'}>${k.mrn ? 'Confirm re-label &amp; re-assign' : 'Confirm label &amp; assign'}</button></div>`);
   };
   S.re.draw = draw; draw();
 }
 async function reSave(){
   const k = S.K.find(x => x.id === S.re.id); if (!k || !S.re.to || !S.re.ok) return; const T = todaySerial(); const from = k.mrn;
-  const { out } = changesFor('kits', { mrn: mrnVal(S.re.to), comments: `${nm(S.re.to)} | Re-assigned from ${nm(from)} ${fmtD(T)} by ${CFG.me || 'PCT'}` });
-  if (await write('Re-assigning…', () => S.store.update('kits', k.r, S.tables.kits.snap(k.r), out), `Kit re-assigned to ${nm(S.re.to)}.`)){ closeModal(); render(); }
+  const { out } = changesFor('kits', { mrn: mrnVal(S.re.to), comments: reComment(k, S.re.to, T) });
+  if (await write(from ? 'Re-assigning…' : 'Assigning…', () => S.store.update('kits', k.r, S.tables.kits.snap(k.r), out), `Kit ${from ? 're-assigned' : 'assigned'} to ${nm(S.re.to)}.`)){ closeModal(); render(); }
 }
+// Comments as Assign (Label & assign) and Re-assign have always written them: the new owner's name first.
+function reComment(k, to, T){ return k.mrn ? `${nm(to)} | Re-assigned from ${nm(k.mrn)} ${fmtD(T)} by ${CFG.me || 'PCT'}` : `${nm(to)} | Assigned ${fmtD(T)} by ${CFG.me || 'PCT'}`; }
 
 // ---------- assign unlabeled Besse stock ----------
 // Upcoming Besse visits that no labeled kit covers — every one in the next 7 days, then each patient's next one within 14 —
@@ -3563,7 +3594,9 @@ async function write(label, fn, okText){
 
 // ---------- rendering ----------
 const VIEWS = [['today','Dashboard'],['patients','Patients'],['inventory','Inventory'],['access','Access']];
-const INV_TABS = [['stock','Stock'],['audit','Daily audit'],['receive','Receive'],['assign','Assign Besse stock'],['order','Order Genoa'],['besse','Besse weekly order'],['transit','In transit'],['dispose','Dispose']];
+// Meds sections. Older step keys (goInv / invStep data-v) still land in the right one: MED_OF. "audit" opens Compliance › Daily audit.
+const MED_SECS = [['inv','Inventory'],['order','Ordering'],['recv','Receiving'],['pharm','Pharmacies']];
+const MED_OF = { inv:'inv', stock:'inv', assign:'inv', reassign:'inv', dispose:'inv', order:'order', besse:'order', recv:'recv', receive:'recv', transit:'recv', pharm:'pharm', pharmacy:'pharm' };
 function setMsg(k, kind, html){ S[k] = { kind, html }; render(); }
 function msgHTML(m){ return m ? `<div class="msg ${m.kind}" role="status">${m.html}</div>` : ''; }
 function render(){
@@ -3590,6 +3623,7 @@ function render(){
   }
   if (needPick()){ CFG = loadCfg(); applySharedCfg(); applyProfiles(); if (needPick()){ app.innerHTML = pickHTML(); return; } }   // once a day, per workbook and computer: who is using it (a pane left open overnight asks again)
   if (!PAGES[S.view]) S.view = 'today';
+  if (S.view === 'pharmacy'){ medGo('pharm', null, true); }   // the Pharmacy page lives under Meds › Pharmacies now; old links land there
   S._la = lastAudit(); S._re = new Set(reassignModel().map(x => x.k.id));   // rail counts come from PAGES.<view>.badge()
   const upd = S.loadedAt ? new Date(S.loadedAt).toLocaleTimeString([], { hour:'numeric', minute:'2-digit' }) : '';
   const brand = `<div class="brand"><img class="mlogo" src="${LOGO_URI}" alt="Mindful Health Solutions"><div class="bt"><b>ESK Tracker</b><span>${esc(CFG.clinic)}${upd ? ' · updated ' + upd : ''}</span></div>${S.mode === 'dialog' ? DU_HOME : ''}</div>`;
@@ -3608,7 +3642,7 @@ function render(){
   app.innerHTML = `<div class="app" data-mode="${S.mode}">
     <aside class="rail">
       ${brand}
-      <div class="navwrap"><button type="button" class="navarr l" aria-label="Scroll tabs left" hidden>${NAV_IC.left}</button><nav class="nav" aria-label="Areas">${['today', 'schedule', 'inventory', 'patients'].map(v => navBtn(v)).join('')}${navBtn('pharmacy', 1)}${navBtn('compliance', 1)}${navBtn('access', 1)}${navBtn('reports', 1)}${navBtn('settings', 1)}</nav><button type="button" class="navarr r" aria-label="Scroll tabs right" hidden>${NAV_IC.right}</button></div>
+      <div class="navwrap"><button type="button" class="navarr l" aria-label="Scroll tabs left" hidden>${NAV_IC.left}</button><nav class="nav" aria-label="Areas">${['today', 'schedule', 'inventory', 'patients'].map(v => navBtn(v)).join('')}${navBtn('compliance', 1)}${navBtn('access', 1)}${navBtn('reports', 1)}${navBtn('settings', 1)}</nav><button type="button" class="navarr r" aria-label="Scroll tabs right" hidden>${NAV_IC.right}</button></div>
       <div class="sec">
         ${S.mode === 'demo' ? `<button class="ni rt" data-act="demoBack" title="Back to the install page">← Back</button><button class="ni rt" data-act="fsDemo">${fsOn() ? 'Exit full screen' : 'Full screen'}</button>` : ''}${S.mode === 'pane' && S.canFull ? '<button class="ni rt" data-act="full" title="Open full screen over Excel">Full screen</button>' : ''}${S.mode === 'dialog' ? '<button class="ni rt" data-act="exitFull">Exit full screen</button>' : ''}
         <div class="pres pres-chip" data-pres="chip">${presenceHTML('chip')}</div>
@@ -3636,21 +3670,27 @@ function globalFind(raw){
   const q = cleanScan(raw); if (!q) return;
   const done = () => { S.gq = ''; const g = $('#gq'); if (g) g.value = ''; };
   const { list } = findByScan(q);
-  if (list.length){ done(); S.view = 'inventory'; S.invTab = 'stock'; render(); window.scrollTo(0, 0); openKit(list[0].id); return; }
+  if (list.length){ done(); medGo('inv'); render(); window.scrollTo(0, 0); openKit(list[0].id); return; }
   const mrns = new Set([...S.byMrn.keys(), ...S.A.filter(a => !a.test).map(a => a.mrn)].filter(Boolean));
   const k = mrnKey(q), lq = q.toLowerCase();
   const m = mrns.has(k) ? k : [...mrns].find(x => String(nm(x) || '').trim().toLowerCase() === lq);
   if (m){ done(); ACT.patient({ dataset: { m } }); return; }
   toast('warn', 'No patient or kit matches.');
 }
+// Open a Meds section (or Compliance › Daily audit for "audit"). v is a section or an older step key; ph picks the pharmacy under Ordering.
+function medGo(v, ph, open){
+  if (v === 'audit'){ S.view = 'compliance'; S.cmv = 'audit'; return; }
+  S.view = 'inventory'; S.medSec = MED_OF[v] || 'inv'; S.invFocus = v; S.medOpen = open ?? (v !== 'inv' && v !== 'stock');
+  if (v === 'besse') S.ordPh = ordStockId(); else if (ph) S.ordPh = ph;
+}
 function invShellHTML(){
-  const tab = INV_TABS.some(([k]) => k === S.invTab) ? S.invTab : 'stock'; const open = tab !== 'stock';
-  const label = INV_TABS.find(([k]) => k === tab)[1];
-  const body = tab === 'stock' ? inventoryHTML() : tab === 'audit' ? auditHTML() : tab === 'receive' ? receiveHTML() : tab === 'assign' ? assignHTML() + invReassignHTML()
-    : tab === 'order' ? needHTML(genoaModel()) + windowHTML() : tab === 'besse' ? besseHTML() : tab === 'transit' ? followHTML(followModel()) : invDisposeHTML();
-  return pageCols('m', `<div class="inv-left">${invRoutineHTML(invRoutine(), tab)}</div>`, `<div class="inv-ws">
+  const sec = MED_SECS.some(([k]) => k === S.medSec) ? S.medSec : 'inv'; const open = !!S.medOpen;
+  const tabs = ordTabs(); const nOrd = tabs.reduce((n, x) => n + x.n, 0);
+  const body = sec === 'inv' ? invSecHTML() : sec === 'order' ? ordSecHTML(tabs) : sec === 'recv' ? receiveHTML() + `<div id="invTransit">${followHTML(followModel())}</div>` : pharmSecHTML();
+  const seg = `<div class="seg inv-secs" role="group" aria-label="Meds sections">${MED_SECS.map(([k, l]) => `<button data-act="medSec" data-v="${k}" aria-pressed="${sec === k}">${l}${k === 'order' && nOrd ? `<span class="badge">${nOrd}</span>` : ''}</button>`).join('')}</div>`;
+  return pageCols('m', `<div class="inv-left">${invRoutineHTML(invRoutine(), open ? S.invFocus : '')}</div>`, `<div class="inv-ws">
     <div class="card inv-tilecard${open ? ' inv-off inv-compact' : ''}">${invTilesHTML()}</div>
-    <div class="inv-wshead"><h2 class="inv-wst">${label}</h2>${open ? '<button class="btn sm ghost inv-back" data-act="invTab" data-v="stock"><span class="inv-wide">Back to stock</span><span class="inv-narrow">Back to routine</span></button>' : ''}</div>
+    <div class="inv-wshead">${seg}${open ? '<button class="btn sm ghost inv-back inv-narrow" data-act="medBack">Back to Today</button>' : ''}</div>
     ${body}</div>`);
 }
 function windowHTML(){ return ''; }
@@ -4116,6 +4156,7 @@ function lastAudit(){
   const key = raw => { const p = parseScan(raw); return p ? normScan(p.serial) : normScan(raw); };
   const at = S.tables.audit;
   if (at){ const m = new Map(); at.values.forEach((_, r) => { const d = toSerial(at.get(r, 'date')); const sc = at.get(r, 'scanhere'); if (d == null || !sc) return; if (!m.has(d)) m.set(d, new Set()); m.get(d).add(key(sc)); }); if (m.size){ const d = Math.max(...m.keys()); best = { date: d, set: m.get(d), src: 'SN Audit' }; } }
+  if (dailyIsToday()){ const rows = dailyRows(); if (rows.length){ const d = todaySerial(), set = new Set(rows.map(x => key(x.scan))); best = { date: d, set: d === best.date ? new Set([...best.set, ...set]) : set, src: 'Daily Count' }; } }
   const A = S.aud; if (A && A.scans?.length){ const d = fromIso(A.date); if (d != null && (best.date == null || d >= best.date)){ const set = new Set(A.scans.map(x => key(x.raw))); best = { date: d, set: d === best.date ? new Set([...best.set, ...set]) : set, src: 'Daily audit' }; } }
   return best;
 }
@@ -5091,14 +5132,16 @@ async function rcvAdd(i){
 function mrnFromInput(v){ const m = String(v || '').match(/(\d{3,})\s*$/); if (m) return m[1]; const p = S.P.find(p => p.name.toUpperCase() === String(v || '').trim().toUpperCase()); return p?.mrn || null; }
 
 // ---------- order ----------
-function needHTML(g){
-  const T = todaySerial(); const need = g.rows.filter(r => r.cover === 'need'); const covered = g.rows.filter(r => r.cover !== 'need');
+// id: one pharmacy (Meds › Ordering); none = every Genoa and specialty visit
+function needHTML(g, id){
+  const T = todaySerial(); const mine = r => !id || ordPhOf(r.inf) === id; const need = g.rows.filter(r => r.cover === 'need' && mine(r)); const covered = g.rows.filter(r => r.cover !== 'need' && mine(r));
   const sel = need.filter(r => S.genoaSel.has(r.a.key)).length;
   const urg = r => r.a.date - T <= 2 ? tag('bad', 'Urgent') : r.a.date - T <= 5 ? tag('warn', 'Soon') : '';
-  const sm = scheduledNeedingMeds().filter(x => PS(x.p?.pharm));
-  return `<div class="card"><div class="inv-ch"><h3>Patient meds to order ${tag(need.length ? 'bad' : 'ok', String(need.length))}</h3><button class="btn sm" data-act="gselAll" ${need.length ? '' : 'disabled'}>Select all</button><button class="btn sm" data-act="orderEmail" data-p="GENOA">Genoa order email…</button></div>
+  const sm = scheduledNeedingMeds().filter(x => PS(x.p?.pharm) && (!id || ordPhOfP(x.p) === id));
+  const phn = id ? ordPhById(id)?.name || 'Pharmacy' : 'Genoa';
+  return `<div class="card"><div class="inv-ch"><h3>Patient meds to order ${tag(need.length ? 'bad' : 'ok', String(need.length))}</h3><button class="btn sm" data-act="gselAll" ${need.length ? '' : 'disabled'}>Select all</button><button class="btn sm" data-act="orderEmail" data-p="${esc(id || 'GENOA')}">${esc(phn)} order email…</button></div>
     <div class="inv-win"><label class="small muted" for="winFrom">Order window</label><input id="winFrom" type="date" class="fld" data-win="from" value="${isoOf(S.win.from)}"><span class="muted">to</span><input id="winTo" type="date" class="fld" data-win="to" value="${isoOf(S.win.to)}" aria-label="Order window end"><button class="linkbtn" data-act="winReset">Through next Friday</button></div>
-    <p class="small muted">Genoa and other specialty-pharmacy visits from ${fmtD(g.from, 'dow')} through ${fmtD(g.to, 'dow')} with no kit on hand and nothing on order for that patient.</p>
+    <p class="small muted">${id ? esc(phn) : 'Genoa and other specialty-pharmacy'} visits from ${fmtD(g.from, 'dow')} through ${fmtD(g.to, 'dow')} with no kit on hand and nothing on order for that patient.</p>
     ${need.length ? `<div class="tw"><table class="t rt"><thead><tr><th class="inv-cb"><input type="checkbox" data-gall ${sel === need.length ? 'checked' : ''} aria-label="Select all"></th><th>Needed by</th><th>Patient</th><th>MRN</th><th class="num">Dose</th><th>Pharmacy</th><th></th></tr></thead><tbody>
       ${need.map(r => `<tr><td data-l="Select" class="inv-cb"><input type="checkbox" data-gsel="${esc(r.a.key)}" ${S.genoaSel.has(r.a.key) ? 'checked' : ''} aria-label="Select ${esc(nm(r.a.mrn))}"></td><td data-l="Needed by"><b>${fmtD(r.a.date, 'dow')}</b> ${fmtT(r.a.time)}</td><td data-l="Patient"><b>${esc(nm(r.a.mrn))}</b></td><td data-l="MRN">${esc(r.a.mrn)}</td><td data-l="Dose" class="num">${r.inf.mg ?? '?'} mg</td><td data-l="Pharmacy">${esc(phLabel(r.inf))}</td><td data-l="">${urg(r)}</td></tr>`).join('')}
     </tbody></table></div>
@@ -5114,8 +5157,9 @@ function needHTML(g){
     </tbody></table></div>` : '<div class="muted small inv-gap">None.</div>'}
   </details></div>`;
 }
-function followHTML(fm){
-  return `<div class="card"><div class="inv-ch"><h3>On order ${tag('', String(fm.length))}</h3><button class="btn sm primary" data-act="fuEmail" data-ids="${esc(fm.map(f => f.k.id).join(','))}" ${fm.length ? '' : 'disabled'}>Follow-up email</button></div>
+// ctx: shown above an order list for context (Meds › Ordering), so its email button isn't the primary action there
+function followHTML(fm, ctx){
+  return `<div class="card"><div class="inv-ch"><h3>On order ${tag('', String(fm.length))}</h3><button class="btn sm${ctx ? '' : ' primary'}" data-act="fuEmail" data-ids="${esc(fm.map(f => f.k.id).join(','))}" ${fm.length ? '' : 'disabled'}>Follow-up email</button></div>
     <p class="small muted">Every Inventory line that was ordered and hasn’t been scanned in. Kits already on hand cover the earliest visits first, and each order is matched to the first visit they don’t cover. Notes you log are added to the line’s Comments.</p>
     ${fm.length ? `<ul class="inv-lines">${fm.map(f => `<li class="inv-line"><div class="inv-lmain">
         <div class="inv-lhead">${tag(f.cls, f.st)}${f.waited >= 5 && f.need != null ? ' ' + tag('warn', 'Waiting ' + f.waited + ' days') : ''} <b>${f.stock ? PH_LABEL[f.k.pharm] + ' stock' : esc(nm(f.k.mrn))}</b> <span class="small muted">${f.stock ? esc(String(f.k.comments ?? '').split('|')[0]) : esc(f.k.mrn)}</span></div>
@@ -5244,11 +5288,13 @@ function openFollowEmail(ids){
       <div class="row" style="margin-top:10px;justify-content:flex-end"><button class="btn ghost" data-act="close">Close</button><button class="btn" data-act="fuCopy" ${e.n ? '' : 'disabled'}>Copy email</button><button class="btn" data-act="fuAddr">Copy To / Cc</button><button class="btn primary" data-act="fuMail" ${e.n && e.to ? '' : 'disabled'}>Copy &amp; open in Outlook</button></div>`, true); };
   S.fuDraw = draw; draw();
 }
-function patientOrderItems(){
-  const need = genoaModel().rows.filter(r => r.cover === 'need').map(r => ({ id: 'A:' + r.a.key, mrn: r.a.mrn, pharm: r.inf.pharm, mg: r.inf.mg, date: r.a.date, time: r.a.time }));
-  const sm = scheduledNeedingMeds().filter(x => PS(x.p?.pharm)).map(x => ({ id: 'S:' + x.mrn, mrn: x.mrn, pharm: x.p.pharm, mg: x.p.mg, date: null, time: null }));
-  return [...need, ...sm];
+function patientOrderItems(ph){
+  const need = genoaModel().rows.filter(r => r.cover === 'need').map(r => ({ id: 'A:' + r.a.key, mrn: r.a.mrn, pharm: r.inf.pharm, phName: phLabel(r.inf), ph: ordPhOf(r.inf), mg: r.inf.mg, date: r.a.date, time: r.a.time }));
+  const sm = scheduledNeedingMeds().filter(x => PS(x.p?.pharm)).map(x => ({ id: 'S:' + x.mrn, mrn: x.mrn, pharm: x.p.pharm, phName: x.p.pharmName || PH_LABEL[x.p.pharm], ph: ordPhOfP(x.p), mg: x.p.mg, date: null, time: null }));
+  const id = ordEmailPh(ph); return [...need, ...sm].filter(x => !id || x.ph === id);
 }
+// The pharmacy an order email is for: 'BESSE' = Besse grid; 'GENOA' (older buttons) = the configured Genoa, else every specialty one.
+function ordEmailPh(ph){ if (!ph || ph === 'BESSE') return ''; if (ph === 'GENOA') return phMatch('Genoa')?.id || ''; return ph; }
 const dMon = s => { const d = sDate(s); return `${d.getUTCDate()}-${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()]}`; };
 function besseGrid(){
   const m = besseModel(); const h = findHistRow(); const date = h ? h.d : S.orderDate;
@@ -5263,17 +5309,18 @@ function orderEmail(){
   const fu = inc.follow ? followRows([...(S.oFu || new Set())]).filter(r => (ph === 'BESSE') === isBesseLine(r.f)) : [];
   let html = `<div style="${EM.font}"><p>Hello,</p><p>Please see the below order for reference.</p>`, text = 'Hello,\n\nPlease see the below order for reference.\n\n';
   if (ph === 'BESSE'){ const g = besseGrid(); html += g.html; text += g.text + '\n'; }
-  else { const pts = patientOrderItems().filter(x => (S.oPt || new Set()).has(x.id)); const rows = pts.map(x => [esc(nm(x.mrn)), esc(x.mrn), PH_LABEL[x.pharm], `${x.mg ?? '?'} mg`, x.date != null ? fmtD(x.date, 'full') : 'Newly scheduled', x.time != null ? fmtT(x.time) : '—']);
+  else { const pts = patientOrderItems(ph).filter(x => (S.oPt || new Set()).has(x.id)); const rows = pts.map(x => [esc(nm(x.mrn)), esc(x.mrn), esc(x.phName || PH_LABEL[x.pharm]), `${x.mg ?? '?'} mg`, x.date != null ? fmtD(x.date, 'full') : 'Newly scheduled', x.time != null ? fmtT(x.time) : '—']);
     if (rows.length){ html += emSection('Medications to order', `${rows.length} patient${rows.length === 1 ? '' : 's'}`, PT_C.band, PT_C.bar, emTable(['Patient', 'MRN', 'Pharmacy', 'Dose', 'Needed by', 'Time'], rows, PT_C.head)); text += 'MEDICATIONS TO ORDER\n' + rows.map(r => r.join('\t')).join('\n') + '\n'; } }
   if (fu.length){ html += emSection('Follow-up — updated ETA needed', `${fu.length} item${fu.length === 1 ? '' : 's'} ordered but not yet received`, FU_C.band, FU_C.bar, emTable(FU_HEAD, fu.map(r => r.cells), FU_C.head)); text += '\nFOLLOW-UP — UPDATED ETA NEEDED\n' + fu.map(r => r.cells.join('\t')).join('\n') + '\n'; }
   html += sigHTML() + '</div>'; text += sigText();
-  const to = ph === 'BESSE' ? CFG.email : (CFG.genoaEmail || '');
-  return { html, text, to, subj: ph === 'BESSE' ? `Besse Order — ${CFG.clinic} — ${fmtD(besseGrid().date, 'full')}` : `Genoa medication order — ${CFG.clinic} — ${fmtD(todaySerial(), 'full')}` };
+  const oph = ordPhById(ordEmailPh(ph)), isG = !oph || pharmOf(oph.name) === 'GENOA', pn = oph && oph.id !== ORD_OTHER ? oph.name : 'Genoa';
+  const to = ph === 'BESSE' ? CFG.email : (oph?.email || (isG ? CFG.genoaEmail || '' : ''));
+  return { html, text, to, subj: ph === 'BESSE' ? `Besse Order — ${CFG.clinic} — ${fmtD(besseGrid().date, 'full')}` : `${pn} medication order — ${CFG.clinic} — ${fmtD(todaySerial(), 'full')}` };
 }
 function openOrderEmail(ph){
-  S.oPh = ph; S.oFu = new Set(followItems(ph).map(x => x.id)); S.oPt = new Set(patientOrderItems().map(x => x.id)); S.oInc = S.oInc || { follow: true, patient: true };
-  const draw = () => { const e = orderEmail(); const inc = S.oInc; const fi = followItems(ph); const pi = patientOrderItems().map(x => ({ id: x.id, label: `${esc(nm(x.mrn))} · ${x.date != null ? fmtD(x.date) : 'new'}` }));
-    openModal(`<h2>${ph === 'BESSE' ? 'Besse order email' : 'Genoa order email'}</h2>${hdrsHTML(e.to, e.subj)}
+  S.oPh = ph; S.oFu = new Set(followItems(ph).filter(x => ph === 'BESSE' || !ordEmailPh(ph) || ordPhOfK(S.K.find(k => k.id === x.id) || {}) === ordEmailPh(ph)).map(x => x.id)); S.oPt = new Set(patientOrderItems(ph).map(x => x.id)); S.oInc = S.oInc || { follow: true, patient: true };
+  const draw = () => { const e = orderEmail(); const inc = S.oInc; const fi = followItems(ph); const pi = patientOrderItems(ph).map(x => ({ id: x.id, label: `${esc(nm(x.mrn))} · ${x.date != null ? fmtD(x.date) : 'new'}` }));
+    openModal(`<h2>${ph === 'BESSE' ? 'Besse order email' : esc(ordPhById(ordEmailPh(ph))?.name || 'Genoa') + ' order email'}</h2>${hdrsHTML(e.to, e.subj)}
       ${ph === 'BESSE' ? `<div class="osec" style="border-left-color:${BE_C.bar};background:${BE_C.band}"><b>Besse order grid</b><div class="small muted">Date is the order week from the Besse Order tab (column J); To Be Ordered is logged there when you record the order.</div></div>`
         : `<div class="osec" style="border-left-color:${PT_C.bar};background:${PT_C.band}"><b>Medications to order (${pi.length})</b>${pi.length ? pickList('pt', pi, S.oPt) : '<div class="small muted">Nothing to order.</div>'}</div>`}
       <div class="osec" style="border-left-color:${FU_C.bar};background:${FU_C.band}"><label class="row" style="gap:6px;font-weight:700"><input type="checkbox" data-oinc="follow" ${inc.follow ? 'checked' : ''}>Include follow-up — updated ETA needed (${fi.length})</label>${inc.follow && fi.length ? pickList('fu2', fi, S.oFu) : ''}</div>
@@ -5306,9 +5353,10 @@ async function runScanQ(){
   while (S.scanQ.length){ const x = S.scanQ.shift(); S.scanBusy = x.k; try { if (x.k === 'recv') await recvScan(x.v); else if (x.k === 'aud') await writeAuditScan(x.sc); } catch (e){ console.error(e); toast('bad', esc(e.message || String(e))); } }
   S.scanBusy = null; if (S._dailyDirty){ S._dailyDirty = false; await reload(true); } render();
 }
-function auditModel(){
-  const A = auditState(); const seen = new Set();
-  const rows = A.scans.map((sc, i) => {
+// A = today's add-in audit. Scans typed straight onto today's Daily Count tab count too (dailySheetExtra), without being saved here.
+function auditModel(A = auditState()){
+  const seen = new Set();
+  const rows = [...A.scans, ...dailySheetExtra(A)].map((sc, i) => {
     const { p, list } = findByScan(sc.raw); const k = list.find(x => !x.disposed) || list[0] || null; const key = p?.serial || normScan(sc.raw);
     const dup = seen.has(key); seen.add(key); let st, cls;
     if (dup){ st = 'Duplicate scan'; cls = 'warn'; }
@@ -5330,8 +5378,10 @@ function auditModel(){
 }
 function auditHTML(){
   const m = auditModel(); const A = m.A; const hasWeekly = !!S.tables.audit;
-  const pt = k => k?.mrn ? esc(nm(k.mrn)) : k ? `${PH_LABEL[k.pharm]} stock` : '—';
-  return `<div class="card"><div class="inv-ch"><h3>Audit for ${fmtD(todaySerial(), 'full')}</h3><button class="btn sm" data-act="audPrint" ${A.scans.length ? '' : 'disabled'}>Print audit sheet</button><button class="btn sm primary" data-act="audFill" ${A.scans.length && hasWeekly && !A.filled ? '' : 'disabled'}>${A.filled ? 'Filled to Weekly Audit ✓' : 'Fill to Weekly Audit'}</button></div>
+  const pt = k => k ? esc(kitWho(k)) : '—'; const nTab = m.rows.filter(r => r.sc.tab).length, hd = S.tables.daily ? toSerial(dailyHdrVal('date')) : null;
+  const tabMsg = nTab ? `<div class="msg info small">${invPl(nTab, 'scan')} typed on the Daily Count tab ${nTab === 1 ? 'is' : 'are'} included${String(dailyHdrVal('a1') ?? '').trim() ? ` (Auditor 1 on the tab: ${esc(String(dailyHdrVal('a1')).trim())})` : ''}. The tab is read again whenever it changes.</div>`
+    : hd != null && hd !== todaySerial() && dailyRows().length ? `<div class="msg warn small">The Daily Count tab is still dated ${fmtD(hd, 'full')}. Scans typed there count once its Date is today.</div>` : '';
+  return `${tabMsg}<div class="card"><div class="inv-ch"><h3>Audit for ${fmtD(todaySerial(), 'full')}</h3><button class="btn sm" data-act="audPrint" ${m.rows.length ? '' : 'disabled'}>Print audit sheet</button><button class="btn sm primary" data-act="audFill" ${m.rows.length && hasWeekly && !A.filled ? '' : 'disabled'}>${A.filled ? 'Filled to Weekly Audit ✓' : 'Fill to Weekly Audit'}</button></div>
     <div class="form2"><div><label class="lbl" for="aud1">Auditor 1</label><input id="aud1" class="fld" data-aud="a1" list="dlAud" value="${esc(A.a1)}"></div><div><label class="lbl" for="aud2">Auditor 2</label><input id="aud2" class="fld" data-aud="a2" list="dlAud" value="${esc(A.a2)}"></div></div>
     ${datalist('dlAud', [...distinct('kits', 'loggingpct'), ...(S.tables.audit ? distinct('audit', 'auditornamefirstandlast') : [])])}
     <div class="scan inv-gap"><input id="scanAudit" data-scan="audit" placeholder="${A.a1 ? 'Scan every kit in the med locker' : 'Enter Auditor 1 above to start scanning'}" autocomplete="off" aria-label="Scan kit for audit" ${A.a1 ? '' : 'disabled'}></div>
@@ -5341,7 +5391,7 @@ function auditHTML(){
     <div class="tiles inv-agroups">${Object.entries(m.groups).map(([g, v]) => `<div class="tile${v.ok === v.exp ? ' ok' : ''}"><b>${v.ok}/${v.exp}</b><span>${g}${v.ok === v.exp ? ' ✓' : ''}</span></div>`).join('')}${A.scans.length ? `<div class="tile ${m.flags ? 'bad' : 'ok'}"><b>${m.flags}</b><span>${m.flags === 1 ? 'flag' : 'flags'}</span></div>` : ''}</div>
   </div>
   <div class="card"><div class="inv-ch"><h3>Scanned ${tag('', String(m.rows.length))}</h3>${m.rows.length ? '<button class="linkbtn" data-act="audClear">Clear audit</button>' : ''}</div>
-    ${m.rows.length ? `<div class="tw"><table class="t rt"><thead><tr><th>#</th><th>Status</th><th>Serial</th><th class="num">mg</th><th>Pharmacy</th><th>Patient</th><th>Use by</th><th></th></tr></thead><tbody>${m.rows.slice().reverse().map(r => `<tr><td data-l="#">${r.i + 1}</td><td data-l="Status">${tag(r.cls, r.st)}</td><td data-l="Serial" class="mono">${esc(r.p?.serial || r.k?.serial || cleanScan(r.sc.raw).slice(0, 18))}</td><td data-l="mg" class="num">${r.k?.recv ?? r.p?.mg ?? ''}</td><td data-l="Pharmacy">${r.k ? PH_LABEL[r.k.pharm] : '—'}</td><td data-l="Patient">${pt(r.k)}</td><td data-l="Use by">${r.k ? fmtD(r.k.expDate) : '—'}</td><td data-l="" class="inv-acts"><button class="linkbtn" data-act="audRemove" data-i="${r.i}">Remove</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="muted small">Nothing scanned yet.</div>'}
+    ${m.rows.length ? `<div class="tw"><table class="t rt"><thead><tr><th>#</th><th>Status</th><th>Serial</th><th class="num">mg</th><th>Pharmacy</th><th>Patient</th><th>Use by</th><th></th></tr></thead><tbody>${m.rows.slice().reverse().map(r => `<tr><td data-l="#">${r.i + 1}</td><td data-l="Status">${tag(r.cls, r.st)}</td><td data-l="Serial" class="mono">${esc(r.p?.serial || r.k?.serial || cleanScan(r.sc.raw).slice(0, 18))}</td><td data-l="mg" class="num">${r.k?.recv ?? r.p?.mg ?? ''}</td><td data-l="Pharmacy">${r.k ? PH_LABEL[r.k.pharm] : '—'}</td><td data-l="Patient">${pt(r.k)}</td><td data-l="Use by">${r.k ? fmtD(r.k.expDate) : '—'}</td><td data-l="" class="inv-acts">${r.sc.tab ? `<span class="small muted">On the tab${r.sc.by ? ' · ' + esc(r.sc.by) : ''}</span> <button class="linkbtn" data-act="audRemoveTab" data-r="${r.sc.r}">Remove</button>` : `<button class="linkbtn" data-act="audRemove" data-i="${r.i}">Remove</button>`}</td></tr>`).join('')}</tbody></table></div>` : '<div class="muted small">Nothing scanned yet.</div>'}
   </div>
   <div class="card"><div class="inv-ch"><h3>Not scanned yet ${tag(m.missing.length ? 'bad' : 'ok', String(m.missing.length))}</h3></div>
     <p class="small muted">Kits the Inventory says should be in the locker: received, not disposed, not fully used.</p>
@@ -5368,7 +5418,7 @@ function auditDoc(){
     <tr class="t"><td>Total</td><td>${c2()}</td><td>${c3()}</td><td class="${extra ? 'l' : 'r'}">${extra ? '' : c4()}</td></tr></table>`;
   const tot = f => d => d == null ? sum(f) : f(d);
   const totP = (f, ph) => d => d == null ? sum(f, ph) : f(d, ph);
-  const pt = k => k?.mrn ? esc(nm(k.mrn)) + ' · ' + esc(k.mrn) : k ? 'Stock' : '—';
+  const pt = k => k?.mrn ? esc(nm(k.mrn)) + ' · ' + esc(k.mrn) : k ? KIT_NONE : '—';
   const dt = (head, rows) => `<table class="d"><tr>${head.map(h => `<th>${h}</th>`).join('')}</tr>${rows.map(r => `<tr>${r.map(v => `<td>${v}</td>`).join('')}</tr>`).join('')}</table>`;
   return `<!doctype html><html><head><meta charset="utf-8"><title>Daily Audit ${fmtD(T, 'full')}</title><style>
     @page{size:letter landscape;margin:0.35in 0.3in}
@@ -5409,18 +5459,31 @@ function auditDoc(){
 // Each audit scan is written to the next row of the Daily Count scan table (Auditor Name + Scan Here; the rest are formulas).
 // Header: C2 Auditor 1, C3 Auditor 2, C4 Date, C5 Location — written only where the label in column B matches and the cell isn't a formula.
 const DH_KEYS = [['a1', /auditor\s*1/i], ['a2', /auditor\s*2/i], ['date', /^\s*date\s*$/i], ['loc', /location/i]];
+// Header value by its label in column B (Auditor 1, Auditor 2, Date, Location), whichever row it's on.
+function dailyHdrVal(k){ const re = DH_KEYS.find(x => x[0] === k)?.[1]; const row = re && (S.dailyHdr?.values || []).find(r => re.test(String(r?.[0] ?? ''))); return row ? row[1] : null; }
+const dailyIsToday = () => !!S.tables.daily && toSerial(dailyHdrVal('date')) === todaySerial();
+const dailyKey = raw => normScan(parseScan(cleanScan(raw))?.serial || raw);
+// Scans on today's Daily Count tab that this add-in didn't write (typed on the tab, or another computer's): every tab row, less one per
+// add-in scan already sent there. Nothing while the tab is dated another day.
+function dailySheetExtra(A){
+  if (!dailyIsToday()) return [];
+  const mine = new Map(); for (const sc of A?.scans || []) if (sc.sheet){ const k = dailyKey(sc.raw); mine.set(k, (mine.get(k) || 0) + 1); }
+  const out = []; for (const x of dailyRows()){ const k = dailyKey(x.scan), n = mine.get(k) || 0; if (n){ mine.set(k, n - 1); continue; } out.push({ raw: x.scan, at: 0, tab: true, r: x.r, by: x.name, sheet: true }); }
+  return out;
+}
 function dailyRows(){ const t = S.tables.daily; if (!t) return []; const c = t.cols.scanhere; const out = []; t.values.forEach((v, r) => { const sc = String(v[c] ?? '').trim(); if (sc && !t.isFormula(r, c)) out.push({ r, scan: sc, name: String(v[t.cols.auditornamefirstandlast] ?? '').trim() }); }); return out; }
-function dailyHeaderCells(){
+function dailyHeaderCells(blanksOnly){
   const h = S.dailyHdr; if (!h) return []; const A = auditState(); const T = todaySerial();
   const want = { a1: A.a1 || '', a2: A.a2 || '', date: { date: T }, loc: locName() }; const out = [];
   DH_KEYS.forEach(([k, re], i) => { const lab = String(h.values?.[i]?.[0] ?? ''); const f = h.formulas?.[i]?.[1]; if (!re.test(lab) || isF(f)) return;
-    const cur = h.values[i][1]; const v = want[k]; const same2 = typeof v === 'object' ? toSerial(cur) === v.date : String(cur ?? '').trim() === String(v).trim(); if (!same2) out.push([`C${i + 2}`, v]); });
+    const cur = h.values[i][1]; if (blanksOnly && String(cur ?? '').trim() !== '') return; const v = want[k]; const same2 = typeof v === 'object' ? toSerial(cur) === v.date : String(cur ?? '').trim() === String(v).trim(); if (!same2) out.push([`C${i + 2}`, v]); });
   return out;
 }
-async function writeDailyHeader(){ const cells = dailyHeaderCells(); if (!cells.length || !S.dailyHdr) return; try { await S.store.setCells(S.dailyHdr.sheet, cells); cells.forEach(([a, v]) => { const i = +a.slice(1) - 2; S.dailyHdr.values[i][1] = typeof v === 'object' ? v.date : v; }); } catch (e){ toast('bad', esc(e.message || String(e))); } }
+async function writeDailyHeader(blanksOnly){ const cells = dailyHeaderCells(blanksOnly); if (!cells.length || !S.dailyHdr) return; try { await S.store.setCells(S.dailyHdr.sheet, cells); cells.forEach(([a, v]) => { const i = +a.slice(1) - 2; S.dailyHdr.values[i][1] = typeof v === 'object' ? v.date : v; }); } catch (e){ toast('bad', esc(e.message || String(e))); } }
 // Before the first write of a new day: if the scan table still holds an earlier count, ask before clearing it.
 function ensureDailyDay(){
   const today = isoOf(todaySerial()); if (!S.tables.daily || S.dailyDay === today) return Promise.resolve(true);
+  if (dailyIsToday()) return (async () => { S.dailyDay = today; await S.store.setDoc('eskDailyDay', today); await writeDailyHeader(true); return true; })();   // the tab is already today's count (started on the tab or elsewhere): add to it, never ask to clear it
   const old = dailyRows();
   const begin = async clear => { if (clear && old.length){ await S.store.clearCells('daily', old.flatMap(x => [[x.r, S.tables.daily.cols.scanhere, x.scan], ...(x.name ? [[x.r, S.tables.daily.cols.auditornamefirstandlast, x.name]] : [])])); } S.dailyDay = today; await S.store.setDoc('eskDailyDay', today); if (clear && old.length) await reload(true); await writeDailyHeader(); return true; };
   if (!old.length) return begin(false);
@@ -5458,6 +5521,8 @@ async function removeDailyRow(sc){
 }
 async function audFill(){
   const m = auditModel(); const A = m.A; if (!S.tables.audit || A.filled) return;
+  if (!A.a1 && String(dailyHdrVal('a1') ?? '').trim()) A.a1 = String(dailyHdrVal('a1')).trim();   // count done on the tab: its auditors
+  if (!A.a2 && String(dailyHdrVal('a2') ?? '').trim()) A.a2 = String(dailyHdrVal('a2')).trim();
   if (!A.a1) return toast('warn', 'Enter Auditor 1 first.');
   const scans = m.rows.filter(r => !r.dup); const T = todaySerial();
   const ok = await write(`Adding ${scans.length} scans to the Weekly Audit…`, async () => {
@@ -5546,30 +5611,112 @@ function ptSchedDoc(mrn){
 }
 
 // ---------- inventory ----------
+// Kit lookup (Meds › Inventory). One box: a scanned barcode opens the kit; anything typed filters by serial, lot, MRN, LASFIR,
+// pharmacy or comments, across all kits. Headers sort (click again to reverse); unsorted = newest Inventory row first.
+const KIT_NONE = 'Currently unassigned';
+const kitWho = k => k.mrn ? nm(k.mrn) : KIT_NONE;
+function kitPhName(k){ if (k.pharm === 'BESSE') return ordPhById(ordStockId())?.name || 'Besse'; return phMatch(k.pharmRaw)?.name || String(k.pharmRaw ?? '').trim() || PH_LABEL[k.pharm]; }
+function kitState(k){ return k.openOrder ? ['info', 'On order'] : k.needsDisposal ? ['bad', 'Expired, dispose'] : k.partialOpen ? ['warn', 'Partial'] : k.disposed ? ['', 'Disposed'] : k.administered ? ['', 'Administered'] : k.available ? ['ok', 'Available'] : ['', '—']; }
+// "m/d" or "m/d/yy(yy)" from Comments as a date serial: no year = the latest such date on or before today
+function mdSer(md){ const [m, d, y] = String(md).split('/').map(Number); if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) return null; const T = todaySerial();
+  if (y) return ymd(y < 100 ? 2000 + y : y, m, d); const yr = sDate(T).getUTCFullYear(); const s = ymd(yr, m, d); return s > T ? ymd(yr - 1, m, d) : s; }
+// Who the kit was labeled for, from Comments as Assign / Re-assign write them ("Name | Assigned 12/1 by X", "Name | Re-assigned from Y 12/1 by X").
+function kitAssign(k){
+  const c = String(k.comments ?? '');
+  const re = c.match(/Re-assigned from (.+?) (\d{1,2}\/\d{1,2}(?:\/\d{2,4})?) by ([^|]+)/i); if (re) return { re: true, from: re[1].trim(), at: mdSer(re[2]), by: re[3].trim() };
+  const a = c.match(/Assigned (\d{1,2}\/\d{1,2}(?:\/\d{2,4})?) by ([^|]+)/i); return a ? { re: false, from: '', at: mdSer(a[1]), by: a[2].trim() } : null;
+}
+const INV_COLS = [['st', 'Status', k => kitState(k)[1]], ['pt', 'Patient', k => k.mrn ? nm(k.mrn) : null], ['ph', 'Pharmacy', k => kitPhName(k)], ['mg', 'Dose', k => k.recv ?? null],
+  ['sn', 'Serial', k => k.serial || null], ['lot', 'Lot', k => String(k.lot ?? '').trim() || null], ['rc', 'Received', k => k.openOrder ? k.ordered : k.received], ['ub', 'Use by', k => k.expDate], ['as', 'Assigned', k => kitAssign(k)?.at ?? null]];
+// Stable sort; blanks always last; numbers by value, text in natural order (A2 before A10).
+function sortRows(list, val, dir){
+  const blank = v => v == null || v === '';
+  return list.map((x, i) => [x, val(x), i]).sort((p, q) => { const a = p[1], b = q[1];
+    if (blank(a) || blank(b)) return blank(a) === blank(b) ? p[2] - q[2] : blank(a) ? 1 : -1;
+    const c = typeof a === 'number' && typeof b === 'number' ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+    return c * dir || p[2] - q[2]; }).map(x => x[0]);
+}
+function kitMatches(k, q){ return [k.serial, k.lot, k.mrn, k.mrn ? nm(k.mrn) : KIT_NONE, k.comments, k.pharmRaw, kitPhName(k), k.scan].some(v => String(v ?? '').toLowerCase().includes(q)); }
 function inventoryHTML(){
-  const K = S.K; const q = S.invQ.trim().toLowerCase();
-  const F = { attention: k => k.needsDisposal || k.partialOpen, available: k => k.available, ordered: k => k.openOrder, recent: k => k.administered && k.adminDate >= todaySerial() - 14, all: () => true };
-  let list = K.filter(F[S.invFilter] || F.attention); if (q) list = list.filter(k => [k.serial, k.lot, k.mrn, nm(k.mrn), k.comments].some(v => String(v ?? '').toLowerCase().includes(q)));
-  const total = list.length; list = list.sort((a, b) => b.r - a.r).slice(0, 150);
-  const chip = k => k.openOrder ? tag('info', 'On order') : k.needsDisposal ? tag('bad', 'Expired, dispose') : k.partialOpen ? tag('warn', 'Partial') : k.disposed ? tag('', 'Disposed') : k.administered ? tag('', 'Administered') : k.available ? tag('ok', 'Available') : tag('', '—');
+  const K = S.K; const q = String(S.invQ || '').trim().toLowerCase();
+  const F = { attention: k => k.needsDisposal || k.partialOpen, available: k => k.available, unassigned: k => !k.mrn && k.available, ordered: k => k.openOrder, recent: k => k.administered && k.adminDate >= todaySerial() - 14, all: () => true };
+  let list = q ? K.filter(k => kitMatches(k, q)) : K.filter(F[S.invFilter] || F.attention);
+  const total = list.length; const so = S.invSort, col = so && INV_COLS.find(c => c[0] === so.c);
+  list = col ? sortRows(list, col[2], so.dir) : list.slice().sort((a, b) => b.r - a.r); list = list.slice(0, 150);
+  const th = ([c, l]) => { const on = so?.c === c; return `<th${on ? ` aria-sort="${so.dir > 0 ? 'ascending' : 'descending'}"` : ''}><button type="button" class="thsort" data-act="invSort" data-v="${c}" title="Sort by ${l}">${l}<span class="sa" aria-hidden="true">${on ? (so.dir > 0 ? '▲' : '▼') : '↕'}</span></button></th>`; };
   return `<div class="card inv-stock">
-    <div class="scan"><input id="scanInv" data-scan="inv" placeholder="Scan a kit to look it up" autocomplete="off" aria-label="Look up kit"></div>
-    <div class="inv-filters"><div class="seg" role="group" aria-label="Show kits">${[['attention', 'Needs attention'], ['available', 'Available'], ['ordered', 'On order'], ['recent', 'Recent use'], ['all', 'All']].map(([k, l]) => `<button data-act="invF" data-v="${k}" aria-pressed="${S.invFilter === k}">${l}</button>`).join('')}</div>
-      <input id="invQ" class="fld" data-input="invQ" placeholder="Serial, lot, MRN or name" value="${esc(S.invQ)}" aria-label="Filter kits"></div>
-    ${list.length ? `<div class="tw"><table class="t rt"><thead><tr><th>Status</th><th>Patient / stock</th><th>Kit and serial</th><th>Received</th><th>Use by</th><th></th></tr></thead><tbody>
-      ${list.map(k => { const det = k.administered ? `given ${esc(k.adminRaw)} mg ${fmtD(k.adminDate)}` : k.partialOpen ? `${k.remaining} mg left` : '';
-        return `<tr><td data-l="Status">${chip(k)}${det ? `<div class="small muted">${det}</div>` : ''}</td><td data-l="Patient"><b>${k.mrn ? esc(nm(k.mrn)) : 'Stock'}</b>${k.mrn ? ` <span class="muted small">${esc(k.mrn)}</span>` : ''}</td><td data-l="Kit"><span class="inv-nw">${PH_LABEL[k.pharm]} ${k.recv ?? '?'} mg</span><div class="small muted"><span class="mono">${esc(k.serial || '—')}</span> · row ${k.r + 3}</div></td><td data-l="Received">${k.openOrder ? 'ordered ' + fmtD(k.ordered) : fmtD(k.received)}</td><td data-l="Use by">${fmtD(k.expDate)}</td>
-        <td data-l="" class="inv-acts">${(k.needsDisposal || k.partialOpen) ? `<button class="btn sm" data-act="dispose" data-id="${esc(k.id)}">Dispose…</button>` : ''}<button class="btn sm ghost" data-act="editKit" data-id="${esc(k.id)}">Edit</button></td></tr>`; }).join('')}
+    <div class="scan"><input id="invQ" class="fld" data-scan="invq" data-input="invQ" placeholder="Search by scanning, serial, lot, MRN, LASFIR, or Pharmacy" value="${esc(S.invQ || '')}" autocomplete="off" aria-label="Search kits by scanning, serial, lot, MRN, LASFIR or pharmacy"></div>
+    <div class="inv-filters"><div class="seg" role="group" aria-label="Show kits">${[['attention', 'Needs attention'], ['available', 'Available'], ['unassigned', 'Unassigned'], ['ordered', 'On order'], ['recent', 'Recent use'], ['all', 'All']].map(([k, l]) => `<button data-act="invF" data-v="${k}" aria-pressed="${!q && S.invFilter === k}">${l}</button>`).join('')}</div>
+      ${q ? `<span class="small muted">Searching all kits · ${invPl(total, 'match', 'matches')} <button class="linkbtn" data-act="invQClear">Clear</button></span>` : ''}</div>
+    ${list.length ? `<div class="tw"><table class="t rt inv-kits"><thead><tr>${INV_COLS.map(th).join('')}<th><span class="sr">Actions</span></th></tr></thead><tbody>
+      ${list.map(k => { const det = k.administered ? `given ${esc(k.adminRaw)} mg ${fmtD(k.adminDate)}` : k.partialOpen ? `${k.remaining} mg left` : ''; const [tone, st] = kitState(k); const as = kitAssign(k);
+        const canRe = k.pharm === 'BESSE' && k.available;
+        return `<tr><td data-l="Status">${tag(tone, st)}${det ? `<div class="small muted">${det}</div>` : ''}</td><td data-l="Patient"><b>${esc(kitWho(k))}</b>${k.mrn ? ` <span class="muted small">${esc(k.mrn)}</span>` : ''}</td>
+          <td data-l="Pharmacy" class="inv-nw">${esc(kitPhName(k))}</td><td data-l="Dose" class="num">${k.recv ?? '?'} mg</td><td data-l="Serial" class="mono">${esc(k.serial || '—')}<div class="small muted">row ${k.r + 3}</div></td><td data-l="Lot" class="mono">${esc(String(k.lot ?? '').trim() || '—')}</td>
+          <td data-l="Received">${k.openOrder ? 'ordered ' + fmtD(k.ordered) : fmtD(k.received)}</td><td data-l="Use by">${fmtD(k.expDate)}</td>
+          <td data-l="Assigned">${as ? `${as.at != null ? fmtD(as.at) : ''}${as.by ? ` <span class="small muted">by ${esc(as.by)}</span>` : ''}${as.re ? `<div class="small muted">from ${esc(as.from)}</div>` : ''}` : '<span class="muted">—</span>'}</td>
+          <td data-l="" class="inv-acts">${(k.needsDisposal || k.partialOpen) ? `<button class="btn sm" data-act="dispose" data-id="${esc(k.id)}">Dispose…</button>` : ''}${canRe ? `<button class="btn sm" data-act="reassign" data-id="${esc(k.id)}">${k.mrn ? 'Re-assign…' : 'Assign…'}</button>` : ''}<button class="btn sm ghost" data-act="editKit" data-id="${esc(k.id)}">Open</button></td></tr>`; }).join('')}
     </tbody></table></div>` : '<div class="empty">No kits match.</div>'}
-    ${total > 150 ? `<p class="small muted">Showing the newest 150 of ${total} kits. Filter to find older ones.</p>` : ''}
+    ${total > 150 ? `<p class="small muted">Showing ${col ? 'the first' : 'the newest'} 150 of ${total} kits. Search or filter to find others.</p>` : ''}
   </div>`;
+}
+// Meds › Inventory: what needs a label, a new owner or disposal, then the kit lookup. Each count opens its list above the lookup.
+function invSecHTML(){
+  const T = todaySerial(), f = S.invFocus; const asg = assignModel(), pts = new Set(asg.map(r => r.mrn)).size, re = reassignModel().length;
+  const un = S.K.filter(k => !k.mrn && k.available).length, dis = S.K.filter(k => k.needsDisposal || k.partialOpen).length;
+  const chip = (v, n, text, tone) => `<button type="button" class="inv-sumb${f === v ? ' on' : ''}${n && tone ? ' ' + tone : ''}" data-act="invFocus" data-v="${v}" aria-pressed="${f === v}"><b>${n}</b> ${text}</button>`;
+  const strip = `<div class="inv-sum">
+    <button type="button" class="inv-sumb${S.invFilter === 'unassigned' && !S.invQ ? ' on' : ''}" data-act="invF" data-v="unassigned"><b>${un}</b> currently unassigned</button>
+    ${chip('assign', pts, `Besse patient${pts === 1 ? '' : 's'} needing kit assignments through ${fmtD(T + ASSIGN_DAYS, 'dow')}`, 'warn')}
+    ${re ? chip('reassign', re, `kit${re === 1 ? '' : 's'} to re-assign`, 'warn') : ''}${dis ? chip('dispose', dis, `to dispose`, 'bad') : ''}</div>`;
+  const card = f === 'assign' ? assignHTML() + invReassignHTML() : f === 'reassign' ? invReassignHTML() : f === 'dispose' ? invDisposeHTML() : '';
+  return `${strip}${card}${inventoryHTML()}`;
+}
+// Meds › Ordering: one button per pharmacy (with what's outstanding), then that pharmacy's open orders for context and what to order.
+function ordSecHTML(tabs){
+  let id = S.ordPh; if (!tabs.some(x => x.ph.id === id)) id = (tabs.find(x => x.n) || tabs[0])?.ph.id; S.ordPh = id;
+  const ph = ordPhById(id); if (!ph) return '<div class="msg info">Add pharmacies in Settings › Admin › Pharmacies.</div>';
+  const seg = `<div class="seg ord-phs" role="group" aria-label="Pharmacy">${tabs.map(x => `<button data-act="ordPh" data-v="${esc(x.ph.id)}" aria-pressed="${x.ph.id === id}">${esc(x.ph.name)}${x.n ? `<span class="badge" aria-label="${x.n} to order">${x.n}</span>` : ''}</button>`).join('')}</div>`;
+  const fm = followModel().filter(f => ordPhOfK(f.k) === id);
+  const meta = [ph.orderDow != null && ph.orderDow !== '' ? `orders ${DAYNAME[+ph.orderDow]}s` : phIsStock(ph) ? `orders ${DAYNAME[besseOrderDow()]}s` : 'no weekly order day set', ph.shipDays != null && ph.shipDays !== '' ? `ships in ${ph.shipDays} d` : ''].filter(Boolean).join(' · ');
+  return `${seg}<p class="small muted ord-meta">${esc(ph.name)} · ${esc(meta)}</p>${followHTML(fm, true)}${phIsStock(ph) ? besseHTML() : needHTML(genoaModel(), id)}`;
+}
+// Meds › Pharmacies: who each pharmacy is and where its kits stand, then the transfers / order plan / refills page.
+function pharmSecHTML(){
+  const nd = ordNeeds(S.win.from, S.win.to);
+  const cards = ordPhs().map(ph => { const ks = S.K.filter(k => ordPhOfK(k) === ph.id), oh = ks.filter(k => k.available).length, oo = ks.filter(k => k.openOrder).length;
+    const to = phIsStock(ph) ? (invBesseDone().done ? 0 : ordBesseLeft()) : (nd.get(ph.id) || []).length;
+    const facts = [['Choice', ph.rank ? String(ph.rank) : 'not a transfer target'], ['Kind', phIsStock(ph) ? 'Clinic stock' : 'Per patient'], ['Order day', ph.orderDow != null && ph.orderDow !== '' ? DAYNAME[+ph.orderDow] : phIsStock(ph) ? DAYNAME[besseOrderDow()] + ' (from history)' : 'Not set'],
+      ['Delivery', ph.shipDays != null && ph.shipDays !== '' ? `${ph.shipDays} days after ordering` : 'Not set'], ['Contact', ph.contact], ['Email', ph.email], ['Phone', ph.phone], ['Fax', ph.fax], ['Notes', ph.notes]];
+    return `<section class="card ph-dir"><div class="inv-ch"><h3>${esc(ph.name)}</h3><button class="btn sm" data-act="ordGo" data-v="${esc(ph.id)}">Order…</button></div>
+      <div class="tiles"><div class="tile"><b>${oh}</b><span>on hand</span></div><div class="tile"><b>${oo}</b><span>on order</span></div><div class="tile${to ? ' warn' : ''}"><b>${to}</b><span>to order</span></div></div>
+      ${factsDL(facts.map(([l, v]) => [l, v ? esc(v) : '']))}</section>`; }).join('');
+  return `<div class="ph-dirs">${cards}</div>${adminOn() ? '<p class="small muted">Edit pharmacies in Settings › Admin › Pharmacies.</p>' : ''}
+    <div class="inv-wshead"><h2 class="inv-wst">Transfers and refills</h2><button class="btn sm ghost" data-act="phxXlsx">Download…</button></div><div class="pg-pharmacy">${pharmacyHTML()}</div>`;
 }
 function invScan(raw){ const { p, list } = findByScan(raw); if (!list.length) return toast(p ? 'warn' : 'bad', p ? `Serial ${esc(p.serial)} isn’t in the log.` : 'Not a Spravato barcode.'); openKit(list[0].id); }
 function openKit(id){
   const k = S.K.find(x => x.id === id); if (!k) return;
-  openModal(`<h2>Inventory row ${k.r + 3}</h2><div class="muted small">${k.mrn ? esc(nm(k.mrn)) + ' · MRN ' + esc(k.mrn) + ' · ' : ''}${PH_LABEL[k.pharm]}</div>
-    ${editorHTML('kits', k.r)}
-    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Close</button>${(k.needsDisposal || k.partialOpen) ? `<button class="btn" data-act="dispose" data-id="${esc(k.id)}">Dispose…</button>` : ''}<button class="btn primary" data-act="saveRow" data-t="kits" data-r="${k.r}">Save changes</button></div>`);
+  const canRe = k.pharm === 'BESSE' && k.available;
+  openModal(`<h2>Inventory row ${k.r + 3}</h2><div class="muted small">${esc(kitWho(k))}${k.mrn ? ' · MRN ' + esc(k.mrn) : ''} · ${esc(kitPhName(k))} ${k.recv ?? '?'} mg · ${tag(...kitState(k))}</div>
+    ${kitHistHTML(k)}
+    <details class="sec inv-gap"><summary>Edit the Inventory row</summary>${editorHTML('kits', k.r)}</details>
+    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Close</button>${(k.needsDisposal || k.partialOpen) ? `<button class="btn" data-act="dispose" data-id="${esc(k.id)}">Dispose…</button>` : ''}${canRe ? `<button class="btn" data-act="reassign" data-id="${esc(k.id)}">${k.mrn ? 'Re-assign…' : 'Assign…'}</button>` : ''}<button class="btn primary" data-act="saveRow" data-t="kits" data-r="${k.r}">Save changes</button></div>`);
+}
+// What the Inventory row says happened to a kit, oldest first. Assignments come from Comments, which keep the latest owner and,
+// after a re-assign, the one before.
+function kitHistHTML(k){
+  const as = kitAssign(k), o = k.mrn && typeof orderRowFor === 'function' ? orderRowFor(k) : null; const L = [];
+  if (k.ordered != null) L.push([k.ordered, `Ordered from ${esc(kitPhName(k))}${o?.need != null ? ` for the ${fmtD(o.need)} visit` : ''}`]);
+  if (k.received != null) L.push([k.received, `Received${k.pct ? ' by ' + esc(k.pct) : ''}`]);
+  if (as?.re) L.push([as.at, `Labeled for ${esc(as.from)}`, true]);
+  if (as) L.push([as.at, `${as.re ? 'Re-assigned' : 'Assigned'} to ${esc(kitWho(k))}${as.by ? ' by ' + esc(as.by) : ''}`]);
+  else if (k.mrn && k.pharm === 'BESSE') L.push([null, `Labeled for ${esc(nm(k.mrn))}`]);
+  if (k.administered) L.push([k.adminDate, `Given: ${esc(k.adminRaw)} mg`]);
+  if (k.disposed) L.push([k.dispDate, 'Disposed']);
+  if (k.expDate != null && !k.administered && !k.disposed) L.push([k.expDate, k.expDate < todaySerial() ? 'Expired' : 'Use by']);
+  const rows = L.map(([d, t, prior]) => `<li${prior ? ' class="muted"' : ''}><span class="ih-d">${d != null ? fmtD(d, 'full') : '—'}</span> ${t}</li>`).join('');
+  return `<div class="inv-gap"><b class="small">History</b><ul class="inv-hist">${rows || '<li class="muted">Nothing logged yet.</li>'}</ul>${as?.re ? '<div class="small muted">Comments keep the latest re-assign; earlier owners are not recorded.</div>' : ''}</div>`;
 }
 // A dose smaller than the kit (28 mg from an 84 mg kit) leaves sprayers that must be disposed of and logged on the
 // kit's Inventory row: a compliance record. The visit stays flagged (card, queue, Tx report) until it is recorded.
@@ -6737,26 +6884,79 @@ function invBesseDone(){
   const last = lines.length ? Math.max(...lines.map(k => k.ordered)) : null;
   return { done: !!hist || !!lines.length, hist, lines: lines.length, last };
 }
-// Daily audit: done once today's scans are on the SN Audit tab (filled here or typed in on another computer). Without an SN Audit
-// table, done when every expected kit has been scanned.
+// Daily audit: done once today's count is on the Daily Count tab (its Date cell says today and it has scans, whoever typed them:
+// the add-in or someone on the tab itself), or today's scans are on the SN Audit tab. Without either table, done when every
+// expected kit has been scanned here.
 function invAuditInfo(){
   const T = todaySerial(); const at = S.tables.audit;
-  // Read only: auditState() starts a new audit (Auditor 1 = CFG.me) as a side effect, so only call it once today's audit exists.
-  const m = S.aud && S.aud.date === isoOf(T) ? auditModel() : { A: { scans: [], a1: '', filled: false }, flags: 0, missing: [], expected: S.K.filter(k => k.isReceived && !k.disposed && (!k.administered || k.partialOpen)) };
-  const A = m.A;
+  // Read only: auditState() starts a new audit (Auditor 1 = CFG.me) as a side effect, so pass a blank one until today's audit exists.
+  const mine = S.aud && S.aud.date === isoOf(T) ? S.aud : { date: isoOf(T), a1: '', a2: '', scans: [], filled: false };
+  const m = auditModel(mine); const A = m.A;
   const sn = at ? at.values.filter((_, r) => toSerial(at.get(r, 'date')) === T && at.get(r, 'scanhere')).length : 0;
-  const n = A.scans.length; const exp = m.expected.length; const got = exp - m.missing.length;
-  const done = sn > 0 || (n > 0 && (A.filled || (!at && !m.missing.length)));
-  const last = n ? Math.max(...A.scans.map(x => x.at || 0)) : null;
-  return { m, A, n, exp, got, sn, done, last };
+  const hd = S.tables.daily ? toSerial(dailyHdrVal('date')) : null, tab = hd === T ? dailyRows().length : 0, tabOld = hd != null && hd !== T && dailyRows().length ? hd : null;
+  const n = m.rows.length; const exp = m.expected.length; const got = exp - m.missing.length;
+  const done = sn > 0 || tab > 0 || (A.scans.length > 0 && (A.filled || (!at && !m.missing.length)));
+  const last = A.scans.length ? Math.max(...A.scans.map(x => x.at || 0)) : null;
+  return { m, A, n, exp, got, sn, tab, tabOld, by: String(dailyHdrVal('a1') ?? '').trim() || A.a1, done, last };
 }
-// The seven routine steps, in day order. Each: k (S.invTab key), t, d (detail), done, tone, b (button label).
+// ---- ordering, per pharmacy (Settings › Admin › Pharmacies) ----
+// Pharmacies the ordering screens list: the configured ones, with Besse (clinic stock) added if it was left off the list.
+// Visits whose pharmacy isn't configured fall under "Other pharmacies".
+const ORD_OTHER = 'other';
+function ordPhs(){ const L = phCfg().list; return L.some(phIsStock) ? L : [{ ...PHX_BLANK, id: 'besse', name: 'Besse', match: 'besse' }, ...L]; }
+const ordStockId = () => ordPhs().find(phIsStock).id;
+const ordPhById = id => id === ORD_OTHER ? { ...PHX_BLANK, id: ORD_OTHER, name: 'Other pharmacies' } : ordPhs().find(p => p.id === id) || null;
+function ordPhOf(inf){ if (!inf) return ORD_OTHER; if (inf.pharm === 'BESSE') return ordStockId(); return phMatch(inf.phName || pharmText(inf.pharm))?.id || ORD_OTHER; }
+const ordPhOfP = p => ordPhOf(p ? { pharm: p.pharm, phName: p.pharmName } : null);
+const ordPhOfK = k => k.pharm === 'BESSE' ? ordStockId() : phMatch(k.pharmRaw)?.id || ORD_OTHER;
+const ordDay = (ph, T) => phIsStock(ph) ? besseOrderDow() === dowOf(T) : ph.orderDow != null && ph.orderDow !== '' && +ph.orderDow === dowOf(T);
+// Per pharmacy id: [{ a, r }] visits from..to with no kit on hand or on order, plus [{ s }] patients scheduled out with no meds.
+function ordNeeds(from, to){
+  const m = new Map(); const add = (id, x) => { if (!m.has(id)) m.set(id, []); m.get(id).push(x); };
+  for (const r of genoaModel(from, to).rows) if (r.cover === 'need') add(ordPhOf(r.inf), { a: r.a, r });
+  for (const s of scheduledNeedingMeds()) if (PS(s.p?.pharm)) add(ordPhOfP(s.p), { s });
+  return m;
+}
+const ordSelOk = r => S.view !== 'inventory' || S.medSec !== 'order' || !S.ordPh || ordPhOf(r.inf) === S.ordPh;
+const ordBesseLeft = () => { const b = besseModel(); return b.rows[56].order + b.rows[84].order; };
+// Ordering's pharmacy buttons: n = orders outstanding (kits to order in the order window; Besse: this week's order until it's recorded).
+function ordTabs(){
+  return phMemo('ordTabs', () => {
+    const nd = ordNeeds(S.win.from, S.win.to);
+    const L = ordPhs().map(ph => ({ ph, n: phIsStock(ph) ? (invBesseDone().done ? 0 : ordBesseLeft()) : (nd.get(ph.id) || []).length }));
+    const o = (nd.get(ORD_OTHER) || []).length; if (o) L.push({ ph: ordPhById(ORD_OTHER), n: o });
+    return L;
+  });
+}
+// Today's ordering rows: a pharmacy shows on its weekly order day ("Order Genoa (weekly)") or when a visit through the end of this week
+// (Sun–Sat), or the next 3 days if later, still has nothing ordered ("Order Genoa"). Besse also shows while the week's order isn't recorded.
+// Nothing due anywhere: one done row, "No orders required".
+function ordItems(T){
+  const E = Math.max(T + 6 - dowOf(T), T + 3), soonN = ordNeeds(T, E), winN = ordNeeds(S.win.from, S.win.to), out = [];
+  for (const id of [...ordPhs().map(p => p.id), ORD_OTHER]){
+    const ph = ordPhById(id), day = id !== ORD_OTHER && ordDay(ph, T);
+    if (phIsStock(ph)){ const bd = invBesseDone(); if (!day && bd.done) continue;
+      const bm = besseModel();
+      out.push({ k: 'besse', ph: id, t: `Order ${esc(ph.name)}${day ? ' (weekly)' : ''}`, done: bd.done, tone: !S.besse || (!day && !bd.done) ? 'warn' : '', b: 'Open order',
+        d: bd.done ? (bd.hist ? `Recorded ${fmtD(bd.hist.d, 'dow')}` : `Logged ${fmtD(bd.last, 'dow')}`) : S.besse ? `${day ? 'Order day' : 'Not recorded this week'} · ${bm.rows[56].order} × 56 mg, ${bm.rows[84].order} × 84 mg to order` : 'Besse Order tab not found in this workbook' });
+      continue; }
+    const L = (day ? winN : soonN).get(id) || []; if (!day && !L.length) continue;
+    const vis = L.filter(x => x.a).sort((x, y) => x.a.date - y.a.date), sm = L.length - vis.length, end = day ? S.win.to : E;
+    const today = S.K.filter(k => k.ordered === T && k.pharm !== 'BESSE' && ordPhOfK(k) === id).length;
+    const parts = []; if (vis.length) parts.push(`${invPl(vis.length, 'visit')} through ${fmtD(end, 'dow')} with no kit, first ${fmtD(vis[0].a.date, 'dow')}`); if (sm) parts.push(`${sm} newly scheduled with no meds`);
+    out.push({ k: 'order', ph: id, t: `Order ${esc(ph.name)}${day ? ' (weekly)' : ''}`, done: !L.length, tone: vis.some(x => x.a.date - T <= 2) ? 'bad' : '', b: 'Build order',
+      d: parts.length ? parts.join(' · ') : `Every visit through ${fmtD(end, 'dow')} is covered${today ? ` · ${today} ordered today` : ''}` });
+  }
+  if (!out.length) out.push({ k: 'order', t: 'Ordering', done: true, d: 'No orders required' });
+  return out;
+}
+// The Today steps, in day order. Each: k (section / step key), ph (pharmacy, ordering rows), t, d (detail), done, tone, b (button label).
 function invRoutine(){
   const T = todaySerial(); const out = [];
   { const a = invAuditInfo(); const fl = a.m.flags;
     out.push({ k: 'audit', t: 'Daily audit', done: a.done, tone: '', b: a.n ? 'Continue audit' : 'Start audit',
-      d: a.done ? (a.n ? `Done${a.last ? ' ' + invClock(a.last) : ''}${a.A.a1 ? ' by ' + esc(a.A.a1) : ''}${fl ? ' · ' + invPl(fl, 'flag') : ''}` : `On SN Audit · ${invPl(a.sn, 'scan')}`)
-        : a.n ? `${a.got} of ${invPl(a.exp, 'kit')} scanned${fl ? ' · ' + invPl(fl, 'flag') : ''}` : `Not done yet today · ${invPl(a.exp, 'kit')} to scan` }); }
+      d: a.done ? (a.tab ? `On the Daily Count tab · ${invPl(a.tab, 'scan')}${a.by ? ' · ' + esc(a.by) : ''}${a.exp ? ` · ${a.got} of ${invPl(a.exp, 'kit')}` : ''}` : a.A.scans.length ? `Done${a.last ? ' ' + invClock(a.last) : ''}${a.A.a1 ? ' by ' + esc(a.A.a1) : ''}${fl ? ' · ' + invPl(fl, 'flag') : ''}` : `On SN Audit · ${invPl(a.sn, 'scan')}`)
+        : a.n ? `${a.got} of ${invPl(a.exp, 'kit')} scanned${fl ? ' · ' + invPl(fl, 'flag') : ''}` : `Not done yet today · ${invPl(a.exp, 'kit')} to scan${a.tabOld != null ? ` · Daily Count tab still dated ${fmtD(a.tabOld)}` : ''}` }); }
   { const open = S.K.filter(k => k.openOrder); const nb = open.filter(k => k.pharm === 'BESSE').length; const ng = open.length - nb;
     const holds = (S.rcvHold || []).length; const today = S.K.filter(k => k.isReceived && k.received === T).length;
     const parts = []; if (open.length) parts.push(`${invPl(open.length, 'kit')} on order${nb && ng ? ` (${ng} Genoa or specialty, ${nb} Besse)` : nb ? ' from Besse' : ''}`); if (holds) parts.push(`${invPl(holds, 'scan')} set aside`);
@@ -6767,28 +6967,26 @@ function invRoutine(){
     const parts = []; if (can) parts.push(`${invPl(can, 'Besse visit')} in the next ${ASSIGN_DAYS} days need${can === 1 ? 's' : ''} a kit labeled`); if (re) parts.push(`${invPl(re, 'kit')} to re-assign`);
     out.push({ k: 'assign', t: 'Assign Besse stock', done: !can && !re, tone: '', b: 'Assign kits',
       d: (parts.length ? parts.join(' · ') : `Every Besse visit in the next ${ASSIGN_DAYS} days has a labeled kit`) + (sh ? ` · no unlabeled stock for ${sh}` : '') }); }
-  { const g = genoaModel(); const need = g.rows.filter(r => r.cover === 'need').length; const sm = scheduledNeedingMeds().filter(x => PS(x.p?.pharm)).length;
-    const today = S.K.filter(k => k.ordered === T && k.pharm !== 'BESSE').length; const parts = [];
-    if (need) parts.push(`${invPl(need, 'visit')} through ${fmtD(g.to, 'dow')} with no kit`); if (sm) parts.push(`${sm} newly scheduled with no meds`);
-    out.push({ k: 'order', t: 'Order Genoa', done: !need && !sm, tone: need && g.rows.some(r => r.cover === 'need' && r.a.date - T <= 2) ? 'bad' : '', b: 'Build order',
-      d: parts.length ? parts.join(' · ') : `Every Genoa and specialty visit through ${fmtD(g.to, 'dow')} is covered${today ? ` · ${today} ordered today` : ''}` }); }
-  { const bd = invBesseDone(); const bm = besseModel(); const o56 = bm.rows[56].order, o84 = bm.rows[84].order;
-    out.push({ k: 'besse', t: 'Besse order (weekly)', done: bd.done, tone: S.besse ? '' : 'warn', b: 'Open order',
-      d: bd.done ? (bd.hist ? `Recorded ${fmtD(bd.hist.d, 'dow')}` : `Logged ${fmtD(bd.last, 'dow')}`)
-        : S.besse ? `Not recorded this week · ${o56} × 56 mg, ${o84} × 84 mg to order` : 'Besse Order tab not found in this workbook' }); }
+  out.push(...ordItems(T));
   { const fm = followModel(); const late = fm.filter(f => f.cls === 'bad').length;
     out.push({ k: 'transit', t: 'In transit', done: !late, tone: late ? 'bad' : '', b: 'Follow up',
       d: !fm.length ? 'Nothing on order' : late ? `${late} needed today or tomorrow · ${fm.length} on order` : `${fm.length} on order, none late` }); }
   { const ex = S.K.filter(k => k.needsDisposal).length, pa = S.K.filter(k => k.partialOpen).length; const parts = [];
     if (ex) parts.push(`${invPl(ex, 'expired kit')}, unused`); if (pa) parts.push(`${invPl(pa, 'partial kit')} with mg left`);
     out.push({ k: 'dispose', t: 'Dispose', done: !ex && !pa, tone: ex ? 'bad' : pa ? 'warn' : '', b: 'Log disposal', d: parts.length ? parts.join(' · ') : 'Nothing to dispose' }); }
+  { const pb = typeof PAGES !== 'undefined' && PAGES.pharmacy?.badge?.(); if (pb?.n) out.push({ k: 'pharm', t: 'Pharmacy', done: false, tone: '', b: 'Review', d: esc(PAGES.pharmacy.sub()) }); }   // transfers and refills (the page now lives under Meds › Pharmacies)
   return out;
 }
-function invRoutineHTML(steps, tab){
-  const first = tab === 'stock' ? steps.find(s => !s.done) : null;   // one primary per screen: an open step brings its own
-  return `<section class="card inv-routine${tab !== 'stock' ? ' inv-off' : ''}" aria-label="Today’s routine"><h3>Today’s routine</h3>
-    ${steps.map(s => taskRow({ t: s.t, d: s.d, done: s.done, tone: s.tone, current: s.k === tab, id: 'inv:' + s.k,
-      btn: `<button class="btn sm${s.done ? ' ghost mute' : s === first ? ' primary' : ''}" data-act="invStep" data-v="${s.k}"${s.done ? ` aria-label="View ${esc(s.t)}"` : ''}${s.k === tab ? ' aria-current="true"' : ''}>${s.done ? 'View' : s.b}</button>` })).join('')}</section>`;
+// Open steps first, done ones after them and quieter. The whole row opens its section; the button is there for the keyboard.
+function invRoutineHTML(steps, cur){
+  const L = [...steps.filter(s => !s.done), ...steps.filter(s => s.done)];
+  const first = !cur ? L.find(s => !s.done) : null;   // one primary per screen: an open section brings its own
+  const isCur = s => cur && s.k === cur && (!s.ph || s.ph === S.ordPh);
+  const at = s => `data-act="invStep" data-v="${s.k}"${s.ph ? ` data-ph="${esc(s.ph)}"` : ''}`;
+  const row = s => `<div${s.done ? ` title="${esc(String(s.d || '').replace(/<[^>]+>/g, ''))}"` : ''} class="task inv-step${s.tone ? ' ' + s.tone : ''}${s.done ? ' done' : ''}" ${at(s)}${isCur(s) ? ' aria-current="true"' : ''}><div class="t">${s.t}</div>${s.d ? `<div class="d">${s.d}</div>` : ''}<div class="tb">${s.done
+    ? `<button class="linkbtn" ${at(s)} aria-label="View ${esc(String(s.t).replace(/<[^>]+>/g, ''))}">View</button>`
+    : `<button class="btn sm${s === first ? ' primary' : ''}" ${at(s)}>${s.b}</button>`}</div></div>`;
+  return `<section class="card inv-routine${S.medOpen ? ' inv-off' : ''}" aria-label="Today"><h3>Today</h3>${L.map(row).join('')}</section>`;
 }
 // Stock tiles (counts from S.K only). "Genoa or specialty" = every non-Besse pharmacy; "on order" = all pharmacies, as before.
 function invTilesHTML(){
@@ -6816,8 +7014,8 @@ function invDisposeHTML(){
   const today = S.K.filter(k => k.disposed && k.dispDate === T).length;
   return `<div class="card"><div class="inv-ch"><h3>Kits to dispose ${tag(L.length ? 'bad' : 'ok', String(L.length))}</h3></div>
     <p class="small muted">Expired kits that were never used, and partial kits with mg left over. Each disposal is written to the kit’s Inventory row.${today ? ` ${invPl(today, 'kit')} disposed today.` : ''}</p>
-    ${L.length ? `<div class="tw"><table class="t rt"><thead><tr><th>Status</th><th>Patient / stock</th><th>Kit</th><th>Serial</th><th>Use by</th><th></th></tr></thead><tbody>
-      ${L.map(k => `<tr><td data-l="Status">${k.needsDisposal ? tag('bad', 'Expired, unused') : tag('warn', `Partial · ${k.remaining} mg left`)}</td><td data-l="Patient"><b>${k.mrn ? esc(nm(k.mrn)) : 'Stock'}</b></td><td data-l="Kit" class="inv-nw">${PH_LABEL[k.pharm]} ${k.recv ?? '?'} mg</td>
+    ${L.length ? `<div class="tw"><table class="t rt"><thead><tr><th>Status</th><th>Patient</th><th>Kit</th><th>Serial</th><th>Use by</th><th></th></tr></thead><tbody>
+      ${L.map(k => `<tr><td data-l="Status">${k.needsDisposal ? tag('bad', 'Expired, unused') : tag('warn', `Partial · ${k.remaining} mg left`)}</td><td data-l="Patient"><b>${esc(kitWho(k))}</b></td><td data-l="Kit" class="inv-nw">${PH_LABEL[k.pharm]} ${k.recv ?? '?'} mg</td>
         <td data-l="Serial"><span class="mono">${esc(k.serial || '—')}</span><div class="small muted">row ${k.r + 3}</div></td><td data-l="Use by">${fmtD(k.expDate)}</td>
         <td data-l="" class="inv-acts"><button class="btn sm" data-act="dispose" data-id="${esc(k.id)}">Dispose…</button><button class="btn sm ghost" data-act="editKit" data-id="${esc(k.id)}">Edit</button></td></tr>`).join('')}
     </tbody></table></div>` : '<div class="msg ok">Nothing to dispose.</div>'}</div>`;
@@ -6834,8 +7032,16 @@ PAGES.inventory = {
   badge(){ const n = invRoutine().filter(s => !s.done).length; return n ? { n, tone: 'bad' } : null; },
 };
 const ACT_INVENTORY = {
-  // Open a routine step. In the narrow pane the routine hides while a step is open, so jump to the top of the workspace.
-  invStep: el => { S.invTab = el.dataset.v; render(); if (window.innerWidth < 900) window.scrollTo(0, 0); },
+  // Open a Today step. In the narrow pane Today hides while a section is open, so jump to the top of the workspace.
+  invStep: el => { const v = el.dataset.v; medGo(v, el.dataset.ph, true); render();
+    if (S.view !== 'inventory' || window.innerWidth < 900) window.scrollTo(0, 0);
+    if (v === 'transit') setTimeout(() => $('#invTransit')?.scrollIntoView({ block: 'start' }), 30); },
+  medSec: el => { S.medSec = el.dataset.v; S.invFocus = el.dataset.v; S.medOpen = true; render(); },
+  medBack: () => { S.medOpen = false; S.invFocus = ''; render(); window.scrollTo(0, 0); },
+  invFocus: el => { S.invFocus = S.invFocus === el.dataset.v ? 'inv' : el.dataset.v; render(); },
+  invSort: el => { const c = el.dataset.v; S.invSort = S.invSort?.c === c ? { c, dir: -S.invSort.dir } : { c, dir: 1 }; render(); },
+  ordPh: el => { S.ordPh = el.dataset.v; S.genoaSel = new Set(); render(); },
+  ordGo: el => { medGo('order', el.dataset.v, true); render(); window.scrollTo(0, 0); },
 };
 // ===== /page: inventory =====
 
@@ -7850,7 +8056,7 @@ async function phcSave(){
   catch (e){ console.error(e); toast('bad', `Pharmacies weren't saved: ${esc(e.message || String(e))}`); }
 }
 Object.assign(ACT_PHARM, {
-  phView: el => { S.phv = el.dataset.v; render(); window.scrollTo(0, 0); },
+  phView: el => { S.phv = el.dataset.v; render(); if (S.view !== 'inventory') window.scrollTo(0, 0); },   // under Meds › Pharmacies the tabs sit below the directory: stay put
   phxEdit: el => openPhxEdit(el.dataset.m),
   phxSave: el => phxSave(el.dataset.m),
   phxSubmit: () => phxSubmit(),
@@ -7899,18 +8105,18 @@ const cmRems = () => cmMemo('rems', () => remsPts().map(remsState));
 const cmBidf = () => cmMemo('bidf', () => remsPts().map(bidfState));
 PAGES.compliance = {
   label: 'Compliance',
-  title: () => 'Compliance <span>REMS enrollment, benefits, weekly REMS call</span>',
+  title: () => 'Compliance <span>daily audit, REMS, benefits</span>',
   sub: () => { const r = cmRems().filter(s => s.st === 'needre').length, c = cmBidf().filter(s => s.cov.flag).length, k = remsCall();
-    return [r ? `${r} to re-enroll` : '', c ? `${c} coverage change${c === 1 ? '' : 's'}` : '', k.st === 'due' ? 'REMS call due' : ''].filter(Boolean).join(' · ') || 'Nothing waiting'; },
+    return [invAuditInfo().done ? '' : 'Daily audit not done', r ? `${r} to re-enroll` : '', c ? `${c} coverage change${c === 1 ? '' : 's'}` : '', k.st === 'due' ? 'REMS call due' : ''].filter(Boolean).join(' · ') || 'Nothing waiting'; },
   tools: () => '<button class="btn" data-act="cmXlsx">Download…</button>',
   html: () => complianceHTML(),
-  badge: () => { if (!S.loaded) return null; const n = cmRems().filter(s => s.st === 'needre').length + cmBidf().filter(s => s.cov.flag).length + (remsCall().st === 'due' ? 1 : 0); return n ? { n } : null; },
+  badge: () => { if (!S.loaded) return null; const n = cmRems().filter(s => s.st === 'needre').length + cmBidf().filter(s => s.cov.flag).length + (remsCall().st === 'due' ? 1 : 0) + (invAuditInfo().done ? 0 : 1); return n ? { n } : null; },
 };
-const cmTab = () => ['rems', 'bidf', 'call'].includes(S.cmv) ? S.cmv : 'rems';
+const cmTab = () => ['audit', 'rems', 'bidf', 'call'].includes(S.cmv) ? S.cmv : 'audit';
 function complianceHTML(){
   const tab = cmTab();
-  return `<div class="ph-wrap"><div class="seg" role="group" aria-label="Compliance view">${[['rems', 'REMS enrollment'], ['bidf', 'Benefits & BIDF'], ['call', 'Weekly REMS call']].map(([k, l]) => `<button data-act="cmView" data-v="${k}" aria-pressed="${tab === k}">${l}</button>`).join('')}</div>
-    ${tab === 'rems' ? cmRemsHTML() : tab === 'bidf' ? cmBidfHTML() : cmCallHTML()}</div>`;
+  return `<div class="ph-wrap"><div class="seg" role="group" aria-label="Compliance view">${[['audit', 'Daily audit'], ['rems', 'REMS enrollment'], ['bidf', 'Benefits & BIDF'], ['call', 'Weekly REMS call']].map(([k, l]) => `<button data-act="cmView" data-v="${k}" aria-pressed="${tab === k}">${l}${k === 'audit' && !invAuditInfo().done ? '<span class="badge" aria-label="not done">1</span>' : ''}</button>`).join('')}</div>
+    ${tab === 'audit' ? `<div class="pg-inventory cm-audit">${auditHTML()}</div>` : tab === 'rems' ? cmRemsHTML() : tab === 'bidf' ? cmBidfHTML() : cmCallHTML()}</div>`;
 }
 const cmQ = s => { const q = String(S.cmq || '').trim().toLowerCase(); return !q || String(nm(s.p.mrn)).toLowerCase().includes(q) || s.p.mrn.includes(q); };
 const cmSearch = id => `<input class="fld" type="search" id="${id}" data-input="cmq" placeholder="Search by LASFIR or MRN" value="${esc(S.cmq || '')}" aria-label="Search patients" autocomplete="off">`;
@@ -8775,7 +8981,7 @@ const ACT = {
   print: el => { const t = el.dataset.t; document.querySelectorAll('.print-target').forEach(x => x.classList.toggle('print-target', x.id === t)); document.body.dataset.print = t; setTimeout(() => { window.print(); delete document.body.dataset.print; }, 30); },
   recvPh: el => { S.recvPharm = el.dataset.p; S.rcvFirst = null; S.recvMsg = null; render(); $('#scanRecv')?.focus(); },
   saveBesse,
-  gselAll: () => { genoaModel().rows.filter(r => r.cover === 'need').forEach(r => S.genoaSel.add(r.a.key)); render(); },
+  gselAll: () => { genoaModel().rows.filter(r => r.cover === 'need' && ordSelOk(r)).forEach(r => S.genoaSel.add(r.a.key)); render(); },
   genoaOrder,
   taskDo: el => taskSet(el.dataset.m, el.dataset.k, true),
   taskDoX: el => taskSet(el.dataset.m, 'sched', true),
@@ -8847,7 +9053,8 @@ const ACT = {
   orderFor: async el => { const mrn = el.dataset.m; const p = S.byMrn.get(mrn); if (!p) return; if (!CFG.me) return askWho(); const { out } = changesFor('kits', { loggingpct: CFG.me, mrn: mrnVal(mrn), pharmacy: pharmText(p.pharm), dateordered: { date: todaySerial() }, comments: `${nm(mrn)} | Ordered after scheduling ${fmtD(todaySerial())}` }); await write('Opening an order line…', () => S.store.add('kits', out), `${nm(mrn)} marked as ordered.`); },
   selAll: el => { const k = el.dataset.k; if (k === 'fu'){ followItems(S.fuPh).forEach(x => S.fuSel.add(x.id)); S.fuDraw(); } else if (k === 'fu2'){ followItems(S.oPh).forEach(x => S.oFu.add(x.id)); S.oDraw(); } else { patientOrderItems().forEach(x => S.oPt.add(x.id)); S.oDraw(); } },
   selNone: el => { const k = el.dataset.k; if (k === 'fu'){ S.fuSel.clear(); S.fuDraw(); } else if (k === 'fu2'){ S.oFu.clear(); S.oDraw(); } else { S.oPt.clear(); S.oDraw(); } },
-  goInv: el => { const from = S.view; S.view = 'inventory'; S.invTab = el.dataset.v; render(); if (from !== 'inventory') window.scrollTo(0, 0); },
+  goInv: el => { const from = S.view; medGo(el.dataset.v, el.dataset.ph, true); render(); if (from !== S.view) window.scrollTo(0, 0); },
+  invQClear: () => { S.invQ = ''; render(); $('#invQ')?.focus(); },
   fuEmail: el => openFollowEmail((el.dataset.ids || '').split(',').filter(Boolean)),
   fuCopy: async () => { const ids = followItems(S.fuPh).map(x => x.id).filter(id => S.fuSel.has(id)); const e = followEmail(ids); toast((await copyText(e.text, e.html)) ? 'ok' : 'bad', 'Email copied — paste it into Outlook.'); },
   orderEmail: el => openOrderEmail(el.dataset.p || 'BESSE'),
@@ -8876,6 +9083,8 @@ const ACT = {
       for (const sc of mine){ const x = rows.filter(y => same(y.scan, sc.raw) && !used.has(y.r)).pop(); if (!x) continue; used.add(x.r); cells.push([x.r, t.cols.scanhere, x.scan]); if (x.name) cells.push([x.r, t.cols.auditornamefirstandlast, x.name]); }
       if (cells.length) await S.store.clearCells('daily', cells); await reload(true); } catch (e){ toast('bad', esc(e.message || String(e))); busy(false); return; } finally { busy(false); } }
     S.aud = null; auditState(); await saveAudit(); render(); },
+  audRemoveTab: async el => { const t = S.tables.daily, x = dailyRows().find(y => y.r === +el.dataset.r); if (!t || !x) return;
+    try { busy('Removing from the Daily Count tab…'); await S.store.clearCells('daily', [[x.r, t.cols.scanhere, x.scan], ...(x.name ? [[x.r, t.cols.auditornamefirstandlast, x.name]] : [])]); await reload(true); } catch (e){ toast('bad', esc(e.message || String(e))); } finally { busy(false); } render(); },
   audRemove: async el => { const A = auditState(); const sc = A.scans[+el.dataset.i]; try { if (sc?.sheet){ busy('Removing from the Daily Count tab…'); await removeDailyRow(sc); await reload(true); } } catch (e){ toast('bad', esc(e.message || String(e))); busy(false); return; } finally { busy(false); } const B = auditState(); const j = B.scans.findIndex(x => x.at === sc?.at && x.raw === sc?.raw); if (j >= 0) B.scans.splice(j, 1); (B.removed = B.removed || []).push(`${sc?.at}|${sc?.raw}`); await saveAudit(); render(); },
   audSync: () => { const A = auditState(); if (!A.a1){ toast('warn', 'Enter Auditor 1 first.'); return; } A.scans.filter(x => !x.sheet).forEach(sc => S.scanQ.push({ k: 'aud', sc })); runScanQ(); render(); },
   dayCancel: () => dayChoice('cancel'), dayKeep: () => dayChoice('keep'), dayClear: () => dayChoice('clear'),
@@ -8883,14 +9092,14 @@ const ACT = {
   gotoDay: el => { S.day = +el.dataset.d; S.range = 'day'; render(); },
   fClear: () => { S.fQ = ''; S.fPh = 'all'; S.fSt = 'all'; S.sortBy = 'time'; render(); },
   winReset: () => { S.win = defaultWindow(); render(); },
-  recvGo: el => { const k = S.K.find(x => x.id === el.dataset.id); if (!k) return; S.view = 'inventory'; S.invTab = 'receive'; S.recvPharm = k.pharm === 'BESSE' ? 'Besse' : 'Genoa'; S.rcvFirst = k.id; S.recvMsg = null; render(); setTimeout(() => $('#scanRecv')?.focus(), 30); },
+  recvGo: el => { const k = S.K.find(x => x.id === el.dataset.id); if (!k) return; medGo('receive', null, true); S.recvPharm = k.pharm === 'BESSE' ? 'Besse' : 'Genoa'; S.rcvFirst = k.id; S.recvMsg = null; render(); setTimeout(() => $('#scanRecv')?.focus(), 30); },
   fuLog: el => openFollowUp(el.dataset.id),
   fuSave: el => fuSave(el.dataset.id),
   cancelLine: el => openCancel(el.dataset.id),
   cancelDo: el => cancelDo(el.dataset.id),
   patAll: el => { S.patAll = el.dataset.v === 'true'; render(); },
   invF: el => { S.invFilter = el.dataset.v; render(); },
-  invTab: el => { S.invTab = el.dataset.v; render(); },
+  invTab: el => { medGo(el.dataset.v, el.dataset.ph); render(); },
   editKit: el => openKit(el.dataset.id),
   dispose: el => openDispose(el.dataset.id),
   dispSave,
@@ -8955,6 +9164,7 @@ document.addEventListener('keydown', e => {
   const k = el.dataset.scan;
   if (k === 'recv'){ S.scanQ.push({ k, v }); runScanQ(); render(); }
   else if (k === 'inv') invScan(v);
+  else if (k === 'invq'){ const { p, list } = findByScan(v); if (list.length && (p || list.length === 1)){ S.invQ = ''; invScan(v); render(); } else { el.value = v; S.invQ = v; if (p) toast('warn', `Serial ${esc(p.serial)} isn’t in the log.`); render(); } }   // Meds › Inventory: a barcode opens the kit, anything else stays as the search
   else if (k === 'audit'){ const A = auditState(); if (!A.a1){ toast('warn', 'Enter Auditor 1 before scanning — it goes on the Daily Count tab.'); $('#aud1')?.focus(); return; } const sc = { raw: cleanScan(v), at: Date.now() }; A.scans.push(sc); A.filled = false; saveAuditSoon(); if (S.tables.daily){ S.scanQ.push({ k: 'aud', sc }); runScanQ(); } render(); }
   else if (k === 'admin'){ const { p, list } = findByScan(v); if (!list.length){ S.adm.msg = { kind:'bad', html: p ? `Serial ${esc(p.serial)} isn’t in the log.` : 'Not a Spravato barcode.' }; } else { S.adm.kitId = (list.find(x => !x.administered) || list[0]).id; S.adm.msg = null; } renderAdmin(); }
 });
@@ -9006,7 +9216,7 @@ document.addEventListener('change', e => {
   if (el.dataset.aud){ const A = auditState(); A[el.dataset.aud] = el.value.trim(); saveAudit(); if (S.tables.daily && (S.dailyDay === isoOf(todaySerial()) || !dailyRows().length)) writeDailyHeader(); render(); }
   if (el.dataset.win){ const v = fromIso(el.value); if (v != null){ S.win[el.dataset.win] = v; if (S.win.to < S.win.from) S.win.to = S.win.from; render(); } }
   if (el.dataset.mp != null){ S.mpTo = $('#mpTo')?.value || ''; S.mpSel = S.mpSel || new Set(); el.checked ? S.mpSel.add(el.dataset.mp) : S.mpSel.delete(el.dataset.mp); if (!S.mpSel.has(S.mpTo)) S.mpTo = ''; renderMerge(); return; }
-  if ('gall' in el.dataset){ genoaModel().rows.filter(r => r.cover === 'need').forEach(r => el.checked ? S.genoaSel.add(r.a.key) : S.genoaSel.delete(r.a.key)); render(); }
+  if ('gall' in el.dataset){ genoaModel().rows.filter(r => r.cover === 'need' && ordSelOk(r)).forEach(r => el.checked ? S.genoaSel.add(r.a.key) : S.genoaSel.delete(r.a.key)); render(); }
   if (el.dataset.gsel){ el.checked ? S.genoaSel.add(el.dataset.gsel) : S.genoaSel.delete(el.dataset.gsel); render(); }
   if (el.dataset.adm){ S.adm[el.dataset.adm] = el.value; renderAdmin(); }
   if (el.dataset.disp){ S.disp[el.dataset.disp] = el.value; renderDispose(); }
