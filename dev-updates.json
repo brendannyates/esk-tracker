@@ -1,6 +1,23 @@
 {
   "updates": [
     {
+      "id": "2026-12-08-meds-schedule-audit",
+      "date": "2026-12-08",
+      "bullets": [
+        "New: Recording a partial dose (for example 28 mg from an 84 mg kit) asks you to dispose of the leftover sprayers. Pick the method and confirm the witness and practice manager. Until it's recorded, the visit is flagged red under Needs you now.",
+        "Changed: Saving no longer blurs the page. A bar runs along the top while it works.",
+        "Changed: Meds is now Medication Inventory, with Inventory, Ordering, Receiving and Pharmacies sections. Today lists open items first.",
+        "Changed: Order rows show only when an order is due: on a pharmacy's weekly order day, or when an upcoming visit has nothing on hand or on order. Otherwise it says No orders required.",
+        "New: One Inventory search box for scans, serial, lot, MRN, LASFIR or pharmacy. Click any column header to sort. On-hand Besse kits can be assigned or re-assigned from the kit window.",
+        "Changed: Pharmacy moved off the rail into Meds › Pharmacies.",
+        "Changed: The Daily audit is the first tab in Compliance. It counts scans typed straight onto the Daily Count tab, and it's done only when every kit expected in the locker has been scanned today. A short count shows Incomplete with a Continue audit button.",
+        "New: If the Daily Count tab is already dated today, you can Continue this count or Clear and restart. You can also put your names in the auditor cells.",
+        "Changed: In Schedule, Before these visits shows only rows that need something done. The visit table sorts by clicking a header and shows a pharmacy pill, a red (!) for alerts and a Notes column.",
+        "New: Needs assignment · On hand status, for Besse stock that's on hand but not yet labeled for the patient.",
+        "Changed: \"Given\" now reads \"Administered\" on every screen and printout. Copy med list is gone."
+      ]
+    },
+    {
       "id": "2026-11-12-bell-static",
       "date": "2026-11-12",
       "bullets": [
