@@ -1,6 +1,23 @@
 {
   "updates": [
     {
+      "id": "2026-12-10-today-sections",
+      "date": "2026-12-10",
+      "bullets": [
+        "Changed: Today now sorts visits into Needs you now (high BP or low O2, overdue vitals, PRNs waiting, leftover disposal, dose to sign, bay still TBD), In chair (everything on time), To finish and Done.",
+        "New: To finish holds discharged patients until the Tx report, REMS form and the rest of the checklist are ticked. Their timeline stays open until then.",
+        "New: Patient late… shows 5 minutes after the appointment if there are no initial vitals. Add the expected time; the provider gets a Teams card.",
+        "Changed: Patient cancelled… (and Not proceeding… for a roomed patient who won’t be treated) asks for a reason. The provider gets a Teams card with the reason and the next booked visit.",
+        "Changed: Initial vitals need a bay number, or tick TBD. A TBD bay must be set within 30 minutes of rooming; the provider gets a Teams card with the bay.",
+        "New: The tracker suggests a bay before rooming, starting with the patient’s usual bay. The patient view shows their usual bay under Preferences.",
+        "New: The medication, lot and serial sit beside the visit’s main button. Click the lot or serial to copy it for the NextGen treatment report.",
+        "New: Provider Teams cards end with the lot and serial and ask the provider to verify them before administration. The @mention moved to that section.",
+        "New: Discharge lists what’s still open (consent, MADRS, booking, checklist).",
+        "New: The Tx report has a Not indicated by patient box beside each minutes question.",
+        "New: Click the patient’s name on a visit to open their patient view."
+      ]
+    },
+    {
       "id": "2026-12-08-meds-schedule-audit",
       "date": "2026-12-08",
       "bullets": [
