@@ -6,7 +6,7 @@
 <title>ESK Tracker</title>
 <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
 <script src="notify-settings.js?v=61"></script>
-<script src="notify.js?v=62"></script>
+<script src="notify.js?v=64"></script>
 <link rel="stylesheet" href="dev-updates.css?v=62">
 <script src="dev-updates.js?v=62"></script>
 <style>
@@ -763,7 +763,26 @@ button.doc{cursor:pointer} button.doc:hover{background:color-mix(in srgb,var(--s
 .pg-today .tside .facts{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .pg-today .tside .facts>div{display:grid;grid-template-columns:minmax(0,1fr);gap:2px}
 .pg-today .tside .facts dt{font-size:13px}
+.qt,.qbp{display:inline-flex;align-items:center;gap:3px;max-width:100%}
+.qt .fld,.qbp .fld{flex:0 0 auto;width:3.4em;text-align:center;padding-left:4px;padding-right:4px}
+.qsep{font-weight:700;color:var(--muted)}
+.qt .qtap{margin-left:4px;min-width:3.4em}
+.ckbox{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;display:grid;gap:4px}
+.ckbox.open{border-color:var(--bad);background:var(--bad-soft)}
+.ckbox.pre{border-color:var(--warn);background:var(--warn-soft)}
+.ckhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ckpill{display:inline-block;border-radius:999px;padding:2px 10px;font-weight:700;font-size:12.5px;background:var(--ok-soft);color:var(--ok)}
+.ckpill.warn{background:var(--warn-soft);color:var(--warn)}.ckpill.bad{background:var(--bad);color:var(--bad-ink)}.ckpill.muted{background:var(--surface2);color:var(--muted)}
+.cklist{list-style:none;margin:2px 0 0;padding:0;display:grid;gap:4px}
+.cklist li{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.cklist .ckn{flex:1 1 220px}
 .pg-today .tact{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:16px}
+.tkit{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 0}
+.tkit .btn.inline{padding:3px 9px;border:1px solid var(--line);border-radius:8px;text-decoration:none;font-family:inherit;line-height:1.3}
+.pg-today .tact .tmedi{flex:1 1 170px;max-width:340px;min-width:0;padding:8px 10px;border:1px solid var(--line, #ddd);border-radius:10px}
+.pg-today .tact .tmedi .btn{width:auto}
+.pg-today .tact .tmedi+.btn{margin-left:auto}
+.tdname{font:inherit;color:inherit;text-decoration:underline dotted;text-underline-offset:3px;padding:0;cursor:pointer}
 .pg-today .tfold>summary{cursor:pointer;color:var(--muted);font-size:13px;min-height:36px;display:flex;align-items:center;gap:6px;list-style:none}
 .pg-today .tfold>summary::-webkit-details-marker{display:none}
 .pg-today .tfold>summary::before{content:"▸";color:var(--faint);font-size:13px;font-weight:400}
@@ -1396,6 +1415,59 @@ function benLine(o){
 }
 // ---------- Sohar benefits: end of the Node-tested block ----------
 
+// ---------- Luma check-in: pure (no Excel calls; tests/luma-checkin.test.js runs this block in Node) ----------
+// A job on Brendan's PC reads today's ESK visits' Luma checklists every 15 min into "ESK Luma Check-in.json" (contract
+// esk-luma-checkin v1: { generatedAt, date, rows: [{ appt, per, lasfir, date, time, status, copayCents, paidCents,
+// lists: [{ name, status, items: [{ n, s }] }] }] }). The "ESK Luma Check-in feed" flow hands it back when the add-in POSTs
+// {"tracker":"ESK","feed":"luma-checkin"}. The rules live here: which items are copay / measures / consent & forms, and what
+// shows before the patient is roomed (status only) versus once they're in the chair (in-clinic tasks, done before discharge).
+const LUMA_URL_KEY = 'LumaCheckinUrl';
+const LUMA_EVERY_MS = 10 * 60000, LUMA_STALE_MS = 45 * 60000;
+const LUMA_DONE = /^(completed|complete|done|submitted)$/i;
+const LUMA_GROUPS = [['copay', 'Copay', /pay link|pay form|luma pay|payment/i],
+  ['measures', 'Measures', /phq|gad|cross-cutting|madrs|pcl|bocs|measure/i], ['forms', 'Consent & forms', /./]];
+const lumaGroup = n => (LUMA_GROUPS.find(g => g[2].test(String(n || ''))) || LUMA_GROUPS[2])[0];
+const lumaMoney = c => c == null || c === '' || !isFinite(+c) ? '' : '$' + (Math.round(+c) / 100).toFixed(2).replace(/\.00$/, '');
+// Feed text (raw JSON, or JSON with it in body) -> the file object, or null if it isn't the check-in file.
+function lumaParse(text){
+  let j = text; if (typeof j === 'string'){ try { j = JSON.parse(j); } catch { return null; } }
+  if (j && typeof j.body === 'string') return lumaParse(j.body);
+  if (j && j.body && typeof j.body === 'object' && Array.isArray(j.body.rows)) j = j.body;
+  return j && Array.isArray(j.rows) && /^esk-luma-checkin v1\b/.test(String(j.contract || '')) ? j : null;
+}
+// Map "<MRN digits>|YYYY-MM-DD" -> row, only for this tracker's MRNs (Luma MRN = NextGen Per Nbr = tracker MRN).
+function lumaIndex(j, mrns){
+  const keep = new Set([...(mrns || [])].map(eligKey).filter(Boolean)), m = new Map();
+  for (const r of j?.rows || []){ const k = eligKey(r.per); if (!k || !keep.has(k)) continue; const key = k + '|' + r.date; if (!m.has(key)) m.set(key, r); }
+  return m;
+}
+// One visit's check-in: every item once, its group, done in Luma or ticked in clinic (v.ck: copay is one tick for the group).
+// phase: 'pre' = not roomed yet (status only), 'clinic' = roomed, 'post' = discharged.
+function lumaState(row, v){
+  const raw = (row?.lists || []).flatMap(l => l.items || []); if (!raw.length) return null;
+  const ck = v?.ck || {}, seen = new Set(), items = [];
+  const due = row.copayCents == null || row.copayCents === '' || !isFinite(+row.copayCents) ? null : Math.max(0, Math.round(+row.copayCents) - (+row.paidCents || 0));
+  for (const it of raw){ const n = String(it.n || '').trim(); if (!n || seen.has(n)) continue; seen.add(n);
+    const g = lumaGroup(n), luma = LUMA_DONE.test(String(it.s || '')), tick = ck[g === 'copay' ? 'copay' : n] || null;
+    const none = g === 'copay' && due === 0;   // nothing due per the Luma checklist: no copay to collect
+    items.push({ n, g, luma, tick, none, done: luma || !!tick || none, s: String(it.s || '') }); }
+  const open = items.filter(x => !x.done), doneLuma = items.filter(x => x.luma || x.none).length;
+  return { items, open, total: items.length, doneLuma, lumaComplete: doneLuma === items.length, complete: !open.length,
+    started: items.some(x => x.luma || /progress/i.test(x.s)), phase: !v || v.start == null ? 'pre' : v.out ? 'post' : 'clinic',
+    copayCents: row.copayCents ?? null, paidCents: +row.paidCents || 0, due };
+}
+// The pill: before rooming it's the patient's own progress; once roomed it's what staff still have to do.
+function lumaPill(s){
+  if (!s) return null;
+  if (s.phase === 'pre') return s.complete && !s.lumaComplete ? { tone: 'ok', text: 'Check-in finished in clinic' } : s.lumaComplete ? { tone: 'ok', text: 'Check-in complete' } : !s.started ? { tone: 'muted', text: 'Check-in not started' } : { tone: 'warn', text: `Check-in ${s.doneLuma} of ${s.total}` };
+  if (s.complete) return { tone: 'ok', text: s.lumaComplete ? 'Check-in complete' : 'Check-in finished in clinic' };
+  return { tone: 'bad', text: `Check-in: ${s.open.length} to do in clinic` };
+}
+// "Copay; Measures: PHQ-9, GAD-7; Consent & forms: Patient Information" (open items only).
+function lumaOpenText(s){
+  return LUMA_GROUPS.map(([g, h]) => { const L = (s?.open || []).filter(x => x.g === g); return !L.length ? '' : g === 'copay' ? h : `${h}: ${L.map(x => x.n).join(', ')}`; }).filter(Boolean).join('; ');
+}
+// ---------- end Luma check-in pure ----------
 // ---------- Eligibility feed: pure (no Excel calls; tests/elig-feed.test.js runs this block in Node) ----------
 // The 7 AM rotation publishes Eligibility History.csv (one row per Sohar pull, newest first; contract: eligibility-check FEED.md v1).
 // A Power Automate flow hands it back as text when the add-in POSTs {"tracker":"ESK"}. Rows for this tracker's MRNs go on the hidden
@@ -2692,7 +2764,58 @@ function protoDueFrom(p){
   const last = S.A.reduce((m, a) => a.mrn === p.mrn && a.active && a.date < p.protoExp && a.date > m ? a.date : m, -Infinity);
   return last === -Infinity ? p.protoExp - PROTO_DAYS : Math.min(p.protoExp - PROTO_DAYS, last);   // no visit booked before it expires: 7 days out
 }
-function needsProto(p){ if (!p || !/^(active|pending)/i.test(p.status)) return false; return !p.protoExp || todaySerial() >= protoDueFrom(p); }
+function needsProto(p){ if (!p || !/^(active|pending)/i.test(p.status)) return false; return !p.protoExp || todaySerial() >= protoDueFrom(p) || !!doseChgOpen(p.mrn); }
+// ---------- dose below protocol: two administered visits in a row under the intended dose -> PCT confirms a new Protocol mg ----------
+// Intended = the visit's dose from the appointment list (apptInfo), else the tracker's Protocol mg. Kits administered the same day
+// are added together (a 56 + 28 kit visit is 84). Suggested dose = the most recent administered mg (Brendan, 2026-12-10).
+// eskTasks "<mrn>|doseChg" { at, from, to, by, thru } = a confirmed change: it raises New protocol and consent until the protocol is renewed.
+// eskTasks "<mrn>|doseKeep" { at, by, thru } = "Keep current dose": quiet until another under-dose after thru. Neither expires at 14 days.
+const DOSE_TASKS = ['doseChg', 'doseKeep'], DOSE_TASK_DAYS = 365;
+const doseChgOpen = mrn => (S.tasks || {})[`${mrn}|doseChg`] || null;
+function doseWant(mrn, date){
+  const a = S.A.find(x => x.mrn === mrn && x.date === date && !/cancel/i.test(x.status || '')); if (a) return apptInfo(a).mg;
+  return S.byMrn.get(mrn)?.mg || null;
+}
+// mrn -> [{ date, mg, want }] oldest first, for every patient with an administered kit. Rebuilt only when kits / appts / patients / tasks change.
+function doseHistAll(){
+  const m = S._doseMemo; if (m && m.K === S.K && m.A === S.A && m.P === S.P) return m.H;
+  const by = new Map();
+  for (const k of S.K || []) if (k.mrn && k.administered && k.admin > 0 && k.adminDate != null){ const d = by.get(k.mrn) || new Map(); d.set(k.adminDate, (d.get(k.adminDate) || 0) + k.admin); by.set(k.mrn, d); }
+  const H = new Map(); for (const [mrn, d] of by) H.set(mrn, [...d].sort((a, b) => a[0] - b[0]).map(([date, mg]) => ({ date, mg, want: doseWant(mrn, date) })));
+  S._doseMemo = { K: S.K, A: S.A, P: S.P, H }; return H;
+}
+// { p, prev, last, from, to } when the last two administered visits were both under the intended dose and the tracker's Protocol mg
+// isn't already the latest dose; else null.
+function doseFlag(mrn){
+  const p = S.byMrn.get(mrn); if (!p || !/^(active|pending|paused)/i.test(p.status)) return null;
+  const H = doseHistAll().get(mrn) || []; if (H.length < 2) return null;
+  const [x, y] = H.slice(-2), under = v => v.want > 0 && v.mg < v.want; if (!under(x) || !under(y) || y.mg === p.mg) return null;
+  for (const k of DOSE_TASKS){ const t = (S.tasks || {})[`${mrn}|${k}`]; if (t && fromIso(t.thru) != null && fromIso(t.thru) >= y.date) return null; }
+  return { p, prev: x, last: y, from: p.mg || null, to: y.mg };
+}
+const doseFlags = () => curPatients().map(p => doseFlag(p.mrn)).filter(Boolean);
+const doseText = f => `${f.prev.mg} of ${f.prev.want} mg ${fmtD(f.prev.date)}, ${f.last.mg} of ${f.last.want} mg ${fmtD(f.last.date)}`;
+function openDoseFix(mrn){
+  const f = doseFlag(mrn), t = S.tables.patients; if (!f) return;
+  if (t.cols.protocolmg == null) return toast('bad', 'Protocol mg column not found on the Master Patient Tracker.');
+  S.doseFix = { mrn };
+  openModal(`<h2>Dose below protocol — ${esc(f.p.name)}</h2><div class="muted small">MRN ${esc(mrn)} · Protocol mg on the tracker: ${f.from ? esc(f.from) + ' mg' : 'blank'}</div>
+    <div class="msg warn">The last two visits were below the intended dose: ${esc(doseText(f))}.</div>
+    <label class="lbl" for="doseNew">New Protocol mg</label><input id="doseNew" class="fld" type="number" min="1" step="1" value="${esc(f.to)}">
+    <div class="writes"><b>Will write to Master Patient Tracker row ${f.p.r + 3}:</b><div><code>${esc(colLetterFor('patients', t.cols.protocolmg))}</code> ${esc(t.headers[t.cols.protocolmg].trim())} = the dose above</div></div>
+    <div class="small muted" style="margin-top:8px">A dose change needs a new protocol and consent: this patient will show <b>New protocol and consent needed</b> until the protocol is renewed. Change the order in NextGen too, and order kits at the new dose.</div>
+    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="doseKeep" data-m="${esc(mrn)}" title="The patient stays on the current dose. Asks again after the next under-dose.">Keep current dose</button><span class="grow"></span><button class="btn ghost" data-act="close">Not now</button><button class="btn primary" data-act="doseSave" data-m="${esc(mrn)}">Update Protocol mg</button></div>`);
+}
+async function doseTaskPut(mrn, kind, rec){ S.tasks = S.tasks || {}; S.tasks[`${mrn}|${kind}`] = { at: isoOf(todaySerial()), by: CFG.me || '', ...rec }; await S.store.setDoc('eskTasks', S.tasks); }
+async function doseSave(mrn){
+  const f = doseFlag(mrn), t = S.tables.patients; if (!f) return closeModal();
+  const mg = Math.round(+($('#doseNew')?.value || 0)); if (!(mg > 0)) return toast('warn', 'Enter the new dose in mg.');
+  if (mg === f.from) return toast('warn', `Protocol mg is already ${mg}. Use Keep current dose instead.`);
+  if (await write('Saving protocol dose…', () => S.store.update('patients', f.p.r, t.snap(f.p.r), [[t.cols.protocolmg, mg]]), `Protocol mg for ${f.p.name} is now ${mg}. New protocol and consent needed.`)){
+    await doseTaskPut(mrn, 'doseChg', { from: f.from, to: mg, thru: isoOf(f.last.date) }); closeModal(); render();
+  }
+}
+async function doseKeep(mrn){ const f = doseFlag(mrn); closeModal(); if (!f) return; await doseTaskPut(mrn, 'doseKeep', { thru: isoOf(f.last.date) }); render(); toast('ok', `Keeping ${f.from || 'the current'} mg. It asks again after the next visit below that.`); }
 // From 30 days before auth expiration: due until Last MADRS holds a date inside that window (stays due once the auth lapses).
 const MADRS_DAYS = 30;
 function needsMadrs(p){ if (!p?.authExp || !/^(active|pending)/i.test(p.status)) return false; const from = p.authExp - MADRS_DAYS; return todaySerial() >= from && !(p.lastMadrs != null && p.lastMadrs >= from); }
@@ -2747,7 +2870,7 @@ const FREQ_WEEKS = 2;
 function seenDates(mrn, from, to){ const s = new Set(); for (const a of S.A) if (a.mrn === mrn && /kept/i.test(a.status) && a.date >= from && a.date <= to) s.add(a.date); for (const k of S.K) if (k.mrn === mrn && k.administered && k.adminDate >= from && k.adminDate <= to) s.add(k.adminDate); return s.size; }
 function firstSeen(mrn){ let m = null; for (const a of S.A) if (a.mrn === mrn && /kept/i.test(a.status) && (m == null || a.date < m)) m = a.date; for (const k of S.K) if (k.mrn === mrn && k.administered && k.adminDate != null && (m == null || k.adminDate < m)) m = k.adminDate; return m; }
 function adminModel(){
-  const T = todaySerial(), from = T - FREQ_WEEKS * 7, to = T - 1; const out = { proto: [], freq: [], mdnp: [], status: [] };
+  const T = todaySerial(), from = T - FREQ_WEEKS * 7, to = T - 1; const out = { proto: [], freq: [], mdnp: [], status: [], dose: [] };
   for (const p of curPatients()){
     const cur = /^(active|pending)/i.test(p.status);
     if (cur && (!p.protoExp || p.protoExp < T)) out.proto.push({ p, text: p.protoExp ? `Protocol expired ${fmtD(p.protoExp, 'full')}` : 'No protocol exp date' });
@@ -2759,9 +2882,10 @@ function adminModel(){
       if (n < want) out.freq.push({ p, idx: rate >= 2, text: `${p.freq} · seen ${n} of ${want} in the last ${FREQ_WEEKS} weeks${rate >= 2 ? ' — update the protocol' : ''}` });
     }
   }
+  for (const f of doseFlags()) out.dose.push({ p: f.p, idx: true, text: `${doseText(f)} · suggested ${f.to} mg` });
   return out;
 }
-const ADMIN_KINDS = [['status', 'Reclassify status (Paused / Discontinued)', 'Overdue more than ' + OVERDUE_GRACE + ' days with nothing booked.'], ['proto', 'Update expired protocol dates', 'Active / Pending Start with an expired or missing Protocol Exp Date.'], ['freq', 'Verify frequency', `Not seen at their tracker frequency over the last ${FREQ_WEEKS} weeks. 2x per week (index) patients need an updated protocol.`], ['mdnp', 'Add MD/NP or rendering provider', 'Blank on the Master Patient Tracker.']];
+const ADMIN_KINDS = [['dose', 'Dose below protocol', 'Two administered visits in a row under the intended dose. Confirm a new Protocol mg (raises a new protocol and consent) or keep the current dose.'], ['status', 'Reclassify status (Paused / Discontinued)', 'Overdue more than ' + OVERDUE_GRACE + ' days with nothing booked.'], ['proto', 'Update expired protocol dates', 'Active / Pending Start with an expired or missing Protocol Exp Date.'], ['freq', 'Verify frequency', `Not seen at their tracker frequency over the last ${FREQ_WEEKS} weeks. 2x per week (index) patients need an updated protocol.`], ['mdnp', 'Add MD/NP or rendering provider', 'Blank on the Master Patient Tracker.']];
 // One dialog for every admin fix: writes only the fields that changed to the patient's Master Patient Tracker row.
 const PT_FIX = [['status', 'Status', 'status'], ['txfrequency', 'Tx Frequency', 'treatmentfrequency'], ['coverageoptions', 'MD/NP', 'coverageoptions'], ['renderingprovider', 'Rendering Provider', 'renderingprovider'], ['protocolexpdate', 'Protocol Exp Date', null]];
 function openPtFix(mrn, focus){
@@ -2789,11 +2913,11 @@ function adminHTML(){
   // Schedule task row "Admin to-do" (decision 8): protocol dates, frequency check, MD/NP or rendering provider, reclassify. Closed by default.
   const M = schModel(), a = M.a, n = M.nAdmin;
   const focus = { status: 'status', proto: 'protocolexpdate', freq: 'txfrequency', mdnp: 'coverageoptions' };
-  const short = { status: 'reclassify', proto: 'protocol date', freq: 'frequency', mdnp: 'MD/NP' };
+  const short = { status: 'reclassify', proto: 'protocol date', freq: 'frequency', mdnp: 'MD/NP', dose: 'dose' };
   const kinds = ADMIN_KINDS.filter(([k]) => a[k].length);
   const body = kinds.map(([k, title, sub]) => `<div class="sgrp"><div class="sgh"><b>${esc(title)}</b><span>${a[k].length}</span></div><div class="small muted">${esc(sub)}</div>
     ${a[k].map(x => schItem(nm(x.p.mrn), `MRN ${esc(x.p.mrn)} · ${esc(x.p.status || 'no status')}${x.p.provider ? ' · ' + esc(x.p.provider) : ''}`, snzBtns(M.idA(k, x)),
-      `<div class="sl">${tag(k === 'status' || x.idx ? 'bad' : 'warn', x.text)}<span class="grow"></span><button class="btn sm" data-act="ptFix" data-m="${esc(x.p.mrn)}" data-f="${focus[k]}">${k === 'status' ? 'Reclassify…' : k === 'freq' && x.idx ? 'Update protocol…' : 'Update…'}</button></div>`)).join('')}</div>`).join('');
+      `<div class="sl">${tag(k === 'status' || x.idx ? 'bad' : 'warn', x.text)}<span class="grow"></span>${k === 'dose' ? ptBtn('doseFix', x.p.mrn, 'Update dose…') : `<button class="btn sm" data-act="ptFix" data-m="${esc(x.p.mrn)}" data-f="${focus[k]}">${k === 'status' ? 'Reclassify…' : k === 'freq' && x.idx ? 'Update protocol…' : 'Update…'}</button>`}</div>`)).join('')}</div>`).join('');
   return taskRow({ t: n ? `Admin to-do · ${n}` : 'Admin to-do', d: n ? `${schPl(n, 'patient')} to clean up on the tracker: ${kinds.map(([k]) => `${a[k].length} ${short[k]}`).join(', ')}` : 'Nothing to clean up on the tracker',
     btn: n ? schFold('admin', 'Review') : '', done: !n, id: 'sch:admin', open: false, body });
 }
@@ -2815,7 +2939,7 @@ function taskGet(mrn, kind){ const t = (S.tasks || {})[`${mrn}|${kind}`]; if (!t
 async function taskSet(mrn, kind, on){
   S.tasks = S.tasks || {}; const key = `${mrn}|${kind}`; const T = todaySerial();
   if (on) S.tasks[key] = { at: isoOf(T), by: CFG.me || '' }; else delete S.tasks[key];
-  for (const [k, v] of Object.entries(S.tasks)){ const d = fromIso(v.at); if (d == null || d < T - 14) delete S.tasks[k]; }
+  for (const [k, v] of Object.entries(S.tasks)){ const d = fromIso(v.at), long = DOSE_TASKS.includes(k.split('|')[1]); if (d == null || d < T - (long ? DOSE_TASK_DAYS : 14)) delete S.tasks[k]; }
   await S.store.setDoc('eskTasks', S.tasks); render();
 }
 // Scheduled in clinic (task marked done) but no meds for the new visits yet — the appointment report may not show those visits.
@@ -2834,7 +2958,9 @@ function openProto(mrn){
 async function protoSave(mrn){
   const p = S.byMrn.get(mrn); const t = S.tables.patients; const d = fromIso($('#protoDate')?.value);
   if (d == null) return toast('warn', 'Enter the new expiration date.'); if (d <= todaySerial()) return toast('warn', 'The new expiration date should be in the future.');
-  if (await write('Saving protocol date…', () => S.store.update('patients', p.r, t.snap(p.r), [[t.cols.protocolexpdate, { date: d }]]), `Protocol for ${p.name} now expires ${fmtD(d, 'full')}.`)){ closeModal(); render(); }
+  if (await write('Saving protocol date…', () => S.store.update('patients', p.r, t.snap(p.r), [[t.cols.protocolexpdate, { date: d }]]), `Protocol for ${p.name} now expires ${fmtD(d, 'full')}.`)){
+    if (doseChgOpen(mrn)){ delete S.tasks[`${mrn}|doseChg`]; await S.store.setDoc('eskTasks', S.tasks); }   // the new protocol covers the dose change
+    closeModal(); render(); }
 }
 function taskBtns(mrn, ns, np, nmd){
   const sd = taskGet(mrn, 'sched'), pd = taskGet(mrn, 'proto');
@@ -3967,11 +4093,90 @@ function todayHTML(){
   return bayMapHTML(m, sel) + pageCols('q', tdQueue(m, sel), tdDetail(sel));
 }
 // ---------- cancelled visits: marked here (saved with the workbook) or cancelled in NextGen; listed under the day, not in it ----------
-async function setCancelled(key, on){
+// ---------- late / cancelled with a reason / bay set after TBD: the provider hears about it in Teams (notify.js sendVisitNotice) ----------
+const CANCEL_WHY = ['No-show', 'Patient cancelled', 'Not well / BP too high', 'No ride', 'No medication', 'Insurance / auth'];
+function nextVisitText(a){
+  const n = S.A.filter(x => x.mrn === a.mrn && x.key !== a.key && x.active && !x.cancelled && (x.date > a.date || (x.date === a.date && (x.time ?? 0) > (a.time ?? 0))))
+    .sort((x, y) => x.date - y.date || (x.time ?? 0) - (y.time ?? 0))[0];
+  return n ? `${fmtD(n.date, 'dow')}${n.time != null ? ' ' + fmtT(n.time) : ''}` : '';
+}
+const provOfAppt = a => a.rendering || S.byMrn.get(a.mrn)?.provider || '';
+function openLate(key){
+  const a = S.A.find(x => x.key === key); if (!a) return; const prov = provOfAppt(a) || 'the provider';
+  openModal(`<h2>Patient late — ${esc(nm(a.mrn))}</h2><div class="small muted">${fmtT(a.time)} appointment · now ${fmtT(nowMin())}</div>
+    <label class="lbl" for="ltEta">Expected arrival <span class="muted">(optional)</span></label><input id="ltEta" class="fld" type="time" style="max-width:150px">
+    <label class="opt" style="margin-top:8px"><input type="checkbox" id="ltTell" checked> Tell ${esc(prov)} in Teams</label>
+    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="lateSave" data-k="${esc(key)}">Mark late</button></div>`);
+  setTimeout(() => $('#ltEta')?.focus(), 30);
+}
+async function lateSave(key){
+  const eta = fromHHMM($('#ltEta')?.value), tell = !!$('#ltTell')?.checked; closeModal();
+  await visitSet(key, { late: { at: nowMin(), eta, by: CFG.me || '', sent: tell } }); render(); if (tell) nfyNotice(key, 'late', { eta });
+}
+// np = roomed but not proceeding (same list, says "not proceeding" to the provider).
+function openCancelWhy(key, np){
+  const a = S.A.find(x => x.key === key); if (!a) return; const prov = provOfAppt(a) || 'the provider'; S.cxw = { key, np: !!np }; const nx = nextVisitText(a);
+  openModal(`<h2>${np ? 'Not proceeding' : 'Patient cancelled'} — ${esc(nm(a.mrn))}</h2><div class="small muted">${fmtT(a.time)} appointment · next visit: ${nx ? esc(nx) : '<b>none booked</b>'}</div>
+    <div class="lbl" style="margin-top:8px">Reason</div><div class="opts">${[...CANCEL_WHY, 'Other'].map(w => `<label class="opt"><input type="radio" name="cxWhy" value="${esc(w)}"> ${esc(w)}</label>`).join('')}</div>
+    <input id="cxOther" class="fld" placeholder="Other: short reason" autocomplete="off" style="margin-top:6px">
+    <label class="opt" style="margin-top:8px"><input type="checkbox" id="cxTell" checked> Tell ${esc(prov)} in Teams (reason and next visit)</label>
+    <div id="cxMsg"></div>
+    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Back</button><button class="btn primary" data-act="cxSave">${np ? 'Mark not proceeding' : 'Mark cancelled'}</button></div>`);
+}
+async function cxSave(){
+  const { key, np } = S.cxw || {}; const a = key && S.A.find(x => x.key === key); if (!a) return closeModal();
+  const pick = document.querySelector('input[name="cxWhy"]:checked')?.value || '', other = ($('#cxOther')?.value || '').trim();
+  const why = pick === 'Other' || (!pick && other) ? other : pick;
+  if (!why){ $('#cxMsg').innerHTML = '<div class="msg bad">Pick a reason, or type one under Other.</div>'; return; }
+  const tell = !!$('#cxTell')?.checked, next = nextVisitText(a); closeModal(); S.cxw = null;
+  await setCancelled(key, true, { why, np }); if (tell) nfyNotice(key, 'cancel', { reason: why, np, next });
+}
+function openBaySet(key){
+  const a = S.A.find(x => x.key === key), v = visitGet(key) || {}; if (!a) return; const u = usualBays(a.mrn).L[0];
+  openModal(`<h2>Set bay — ${esc(nm(a.mrn))}</h2><div class="small muted">Roomed ${fmtT(v.start)}. The provider gets a Teams card with the bay.</div>
+    <label class="lbl" for="bsB">Bay #</label><input id="bsB" class="fld" placeholder="${u ? 'Usual: ' + esc(u.bay) : ''}" autocomplete="off" style="max-width:120px">
+    ${u ? `<div class="small muted">Usual bay ${esc(u.bay)} <button class="linkbtn" data-act="bayUse" data-v="${esc(u.bay)}">Use it</button></div>` : ''}
+    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="baySetSave" data-k="${esc(key)}">Save bay</button></div>`);
+  setTimeout(() => $('#bsB')?.focus(), 30);
+}
+async function baySetSave(key){ const b = ($('#bsB')?.value || '').trim(); if (!b) return toast('warn', 'Enter the bay number.'); closeModal(); await visitSet(key, { bay: b, bayTbd: null }); render(); nfyNotice(key, 'bay', {}); }
+// Usual bay: the bays this patient sat in over the visits the tracker still holds (eskVisit, 45 days), most used first.
+function usualBays(mrn){
+  const c = new Map(); let of = 0;
+  for (const [key, v] of Object.entries(S.visit || {})){ if (key.split('|')[0] !== mrn || v?.start == null) continue; const b = bayLabel(v.bay); if (!b) continue; of++; c.set(b, (c.get(b) || 0) + 1); }
+  return { of, L: [...c].sort((x, y) => y[1] - x[1] || String(x[0]).localeCompare(String(y[0]), undefined, { numeric: true })).map(([bay, n]) => ({ bay, n })) };
+}
+// Today's suggestions for visits not roomed and with no bay yet, in appointment order: the patient's most used bay that's free around
+// their time, else their next most used, else the first free bay on the map. A suggestion holds its bay for the visits after it.
+function baySuggest(){
+  const T = todaySerial(), items = todayModel(T), span = (+CFG.vitalsMin || 40) + (+CFG.disAfter || 60) + 20, out = new Map(), used = [];
+  for (const i of items){ const v = visitGet(i.a.key), b = bayLabel(v?.bay); if (b && i.a.active && !i.a.cancelled && !v?.out) used.push({ bay: String(b), t: v?.start ?? i.a.time ?? 0 }); }
+  const free = (b, t) => !used.some(u => u.bay.toLowerCase() === String(b).toLowerCase() && Math.abs(u.t - t) < span);
+  const ids = bayPlan()?.bays.map(b => b.id) || [];
+  const L = items.filter(i => i.a.active && !i.a.cancelled && i.a.time != null && visitGet(i.a.key)?.start == null && !String(visitGet(i.a.key)?.bay ?? '').trim()).sort((x, y) => x.a.time - y.a.time);
+  for (const i of L){ const t = i.a.time, u = usualBays(i.a.mrn).L.find(x => free(x.bay, t)), bay = u ? u.bay : ids.find(b => free(b, t));
+    if (!bay) continue; out.set(i.a.key, { bay: String(bay), usual: !!u }); used.push({ bay: String(bay), t }); }
+  return out;
+}
+function nfyNotice(key, kind, x){
+  const a = S.A.find(y => y.key === key), v = visitGet(key) || {}; if (!a) return;
+  const p = S.byMrn.get(a.mrn), prov = canonProv(provOfAppt(a)); if (!prov) return toast('warn', 'This visit has no rendering provider, so Teams wasn’t told.');
+  const d = { notice: true, kind, provider: prov, patient: a.test ? 'TEST-' + a.mrn : lasfirOf(nm(a.mrn)), bay: bayLabel(v.bay), clinic: CFG.clinic || '', sentBy: CFG.me || '', appt: fmtT(a.time),
+    eta: x.eta != null ? fmtT(x.eta) : '', reason: x.reason || '', what: x.np ? 'not proceeding' : 'cancelled', next: kind === 'cancel' ? (x.next ?? nextVisitText(a)) : '', madrs: a.test ? null : nfyMadrs(p) };
+  if (!S.store?.live) return toast('ok', `Demo: would tell ${esc(prov)} in Teams: ${esc(d.patient)} ${kind === 'late' ? 'is running late' : kind === 'bay' ? 'is in Bay ' + esc(d.bay) : esc(d.what) + ' (' + esc(d.reason) + ')'}.`);
+  if (typeof sendVisitNotice !== 'function') return;
+  if (S.store.remote) return S.store.relayNotify?.(d);   // full screen: the pane has Excel
+  return nfyNoticeNow(d);
+}
+async function nfyNoticeNow(d){
+  try { const { notice, ...x } = d; const r = await sendVisitNotice(x); toast(r.ok ? 'ok' : 'warn', r.ok ? `Told ${esc(d.provider)} in Teams: ${esc(r.message || '')}` : `Teams: ${esc(r.reason || 'not sent')}`); return r; }
+  catch (e){ toast('warn', `Teams: couldn’t send (${esc(e.message || String(e))})`); }
+}
+async function setCancelled(key, on, info){
   const a = S.A.find(x => x.key === key); if (!a) return;
   const T = todaySerial(); const c = Object.fromEntries(Object.entries(S.cancel || {}).filter(([, v]) => v.date >= T - 30));
   const orig = (S.cancel || {})[key]?.orig ?? (a.marked ? null : a.status);   // NextGen status before the cancel, for Undo
-  if (on) c[key] = { date: a.date, at: isoOf(T), orig }; else delete c[key];
+  if (on) c[key] = { date: a.date, at: isoOf(T), orig, ...(info ? { why: info.why, np: !!info.np, by: CFG.me || '' } : {}) }; else delete c[key];
   S.cancel = c; await S.store.setDoc('eskCancel', c); derive(); render();
   // Also write it on the Appt List tab (Status column), so the sheet matches until the next NextGen upload replaces the list.
   const ta = S.tables.appts, cur = ta && !a.test ? String(ta.get(a.r, 'status') ?? '') : '';
@@ -3982,7 +4187,7 @@ async function setCancelled(key, on){
 function cancelledHTML(items){
   const c = items.filter(i => i.a.cancelled); if (!c.length) return '';
   const id = 'cx:' + c[0].a.date;
-  return `<details class="cxlist small noprint" data-open="${id}"${tdOpen(id, false) ? ' open' : ''}><summary>Cancelled · ${c.length}</summary>${c.map(i => `<div class="row" style="gap:8px;margin-top:4px"><span>${fmtT(i.a.time)}</span><b>${esc(nm(i.a.mrn))}</b><span class="muted">${i.a.marked ? 'marked in the tracker' : 'cancelled in NextGen'}</span>${i.a.marked ? `<button class="btn sm ghost" data-act="apptUncancel" data-k="${esc(i.a.key)}">Undo</button>` : ''}</div>`).join('')}</details>`;
+  return `<details class="cxlist small noprint" data-open="${id}"${tdOpen(id, false) ? ' open' : ''}><summary>Cancelled · ${c.length}</summary>${c.map(i => `<div class="row" style="gap:8px;margin-top:4px"><span>${fmtT(i.a.time)}</span><b>${esc(nm(i.a.mrn))}</b><span class="muted">${i.a.marked ? 'marked in the tracker' : 'cancelled in NextGen'}</span>${(S.cancel || {})[i.a.key]?.why ? `<span>${S.cancel[i.a.key].np ? 'Not proceeding' : 'Reason'}: ${esc(S.cancel[i.a.key].why)}</span>` : ''}${i.a.marked ? `<button class="btn sm ghost" data-act="apptUncancel" data-k="${esc(i.a.key)}">Undo</button>` : ''}</div>`).join('')}</details>`;
 }
 // ---------- daily appointment list: the panel notes the day and time the Appt List (NextGen) table last changed ----------
 // The upload reminder comes up every day at 4 PM (FRESH_AT) and stays until a list is uploaded after 4 PM that day.
@@ -4317,10 +4522,10 @@ const rkText = r => [r.bp && `BP ${r.bp}`, r.hr && `HR ${r.hr}`, r.o2 && `O2 ${r
 function rkHTML(){
   const P = S.prn; if (!P) return '';
   const row = (r, i) => `<div class="prnrow"><b class="prnmed">Recheck ${i + 1}</b>
-    <input class="fld" data-rk="${i}|bp" value="${esc(r.bp || '')}" placeholder="BP 120/80" inputmode="numeric" aria-label="Recheck ${i + 1} BP">
+    ${bpQuick(`data-rk="${i}|bp"`, r.bp, `Recheck ${i + 1} BP`)}
     <input class="fld rkn" type="number" min="0" data-rk="${i}|hr" value="${esc(r.hr || '')}" placeholder="Pulse" aria-label="Recheck ${i + 1} pulse">
     <input class="fld rkn" type="number" min="0" max="100" data-rk="${i}|o2" value="${esc(r.o2 || '')}" placeholder="O2 %" aria-label="Recheck ${i + 1} O2">
-    <input class="fld" type="time" data-rk="${i}|at" value="${esc(r.at || '')}" aria-label="Recheck ${i + 1} time">
+    ${timeQuick(`data-rk="${i}|at"`, r.at, null, `Recheck ${i + 1} time`)}
     <input class="fld grow" data-rk="${i}|why" value="${esc(r.why || '')}" placeholder="Why (e.g. BP too high)" aria-label="Recheck ${i + 1} reason">
     <button class="linkbtn" data-act="rkDel" data-i="${i}" aria-label="Remove recheck ${i + 1}">Remove</button></div>`;
   return `<div class="prnbox"><div class="prnadd"><button class="btn sm" data-act="rkAdd">+ Recheck vitals</button></div>${P.rk.map(row).join('')}</div>`;
@@ -4427,17 +4632,19 @@ function nfyVitalsChanged(base, cur){
   return out;
 }
 // Last four of the visit's kit serial: the kit administered that day, else the kit pulled for the visit, else the one the provider confirmed.
-function nfyKitSn(a, v){
-  if (a.test) return testSN(a).slice(-4);
-  const pid = S.pull[isoOf(a.date)]?.[a.key];
-  const k = S.K.find(k => k.mrn === a.mrn && k.administered && k.adminDate === a.date) || (pid ? S.K.find(k => k.id === pid) : null);
-  return k ? String(k.serial || '').trim().slice(-4) : String(v?.pc?.sn || '');
+function nfyKitSn(a, v){ return nfyKit(a, v).sn.slice(-4) || String(v?.pc?.sn || ''); }
+// The kit for the provider's card: administered that day, else pulled for the visit, else the one Today suggests. { lot, sn, given }
+function nfyKit(a, v){
+  if (a.test) return { lot: 'TESTLOT' + testSN(a).slice(-4), sn: 'TESTSN00' + testSN(a).slice(-4), given: false };
+  const pid = S.pull[isoOf(a.date)]?.[a.key], given = S.K.find(k => k.mrn === a.mrn && k.administered && k.adminDate === a.date);
+  const k = given || (pid ? S.K.find(k => k.id === pid) : null) || (a.date === todaySerial() ? todayModel(a.date).find(i => i.a.key === a.key)?.suggest : null) || null;
+  return { lot: k ? String(k.lot ?? '').trim() : '', sn: k ? String(k.serial ?? '').trim() : '', given: !!given };
 }
 // MADRS line on the card: only when the tracker says one is due (needsMadrs), dates as 12/5.
 function nfyMadrs(p){ return needsMadrs(p) ? { authExp: fmtD(p.authExp), expired: p.authExp < todaySerial(), last: p.lastMadrs ? fmtD(p.lastMadrs) : '' } : null; }
 function nfyData(key, stage, x){
   const a = S.A.find(y => y.key === key), v = visitGet(key) || {}; if (!a) return null;
-  return { madrs: a.test ? null : nfyMadrs(S.byMrn.get(a.mrn)), provider: canonProv(a.rendering || S.byMrn.get(a.mrn)?.provider || ''), patient: a.test ? 'TEST-' + a.mrn : lasfirOf(nm(a.mrn)), bay: bayLabel(v.bay), clinic: CFG.clinic || '', sentBy: CFG.me || '', sn: nfyKitSn(a, v),
+  return { madrs: a.test ? null : nfyMadrs(S.byMrn.get(a.mrn)), provider: canonProv(a.rendering || S.byMrn.get(a.mrn)?.provider || ''), patient: a.test ? 'TEST-' + a.mrn : lasfirOf(nm(a.mrn)), bay: bayLabel(v.bay), clinic: CFG.clinic || '', sentBy: CFG.me || '', sn: nfyKitSn(a, v), kit: nfyKit(a, v),
     vitals: { bp: x.bp || '', hr: x.hr || '', spo2: x.o2 ? x.o2 + '%' : '' }, visit: { vitalsCount: 1, adminTime: null }, stage,
     prn: (v.rescue || []).filter(r => r.med).map(r => ({ med: r.med, dose: r.dose || '', time: fmtT(fromHHMM(r.time)), by: r.by || '' })) };   // PRNs logged so far: a pill each on the card
 }
@@ -4500,7 +4707,7 @@ function visitMerge(mine, base, fresh){
 // settings (two people saving at once) is filled back in from its latest row on the next load. Fills blanks only.
 // A patient's rows stay until their next appointment day comes, then the daily prune removes them.
 const VLOG_SHEET = 'ESK Visit Log', VLOG_COLS = ['Logged', 'Visit', 'MRN', 'Appt date', 'Event', 'Time', 'BP', 'HR', 'O2', 'Detail', 'By', 'Snapshot'];
-const VLOG_F = ['start', 'adm', 'bay', 'vit', 'rechk', 'rescue', 'out', 'mv', 'pc', 'prnOrd', 'em'];
+const VLOG_F = ['start', 'adm', 'bay', 'vit', 'rechk', 'rescue', 'out', 'mv', 'pc', 'prnOrd', 'em', 'late', 'bayTbd'];
 const vlogEmpty = x => x == null || x === '' || (typeof x === 'object' && !Object.keys(x).length);
 function vlogPick(v){ const o = {}; for (const f of VLOG_F) if (v && !vlogEmpty(v[f])) o[f] = v[f]; return JSON.parse(JSON.stringify(o)); }
 const vlogStamp = d => { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; };
@@ -4510,6 +4717,8 @@ function vlogEvents(p, c){
   if (J(p.start) !== J(c.start)) add(c.start != null ? 'Roomed' : 'Room time cleared', { time: hhmm(c.start) });
   if (J(p.adm) !== J(c.adm)) add(c.adm != null ? 'Dose time' : 'Dose time cleared', { time: hhmm(c.adm) });
   if (J(p.bay) !== J(c.bay)) add('Bay', { detail: c.bay != null ? String(c.bay) : 'cleared' });
+  if (J(p.bayTbd) !== J(c.bayTbd) && c.bayTbd) add('Bay TBD');
+  if (J(p.late) !== J(c.late)) add(c.late ? 'Marked late' : 'Late cleared', { time: hhmm(c.late?.at), detail: c.late?.eta != null ? 'expected ' + hhmm(c.late.eta) : '', by: c.late?.by || '' });
   const lab = { init: 'Initial vitals', mid: `${CFG.vitalsMin || 40}-min vitals`, fin: 'Final vitals' };
   for (const w of new Set([...Object.keys(p.vit || {}), ...Object.keys(c.vit || {})])){
     const a = (p.vit || {})[w], b = (c.vit || {})[w]; if (J(a) === J(b)) continue;
@@ -4697,12 +4906,12 @@ function visitRowHTML(i){
 function openVit(key, w){
   const x = (visitGet(key)?.vit || {})[w] || {}; const it = S.A.find(a => a.key === key); const l = VIT().find(y => y[0] === w)[1];
   openModal(`<h2>${esc(l)} vitals</h2><div class="small muted">${esc(nm(it?.mrn))} · ${fmtT(it?.time)} appointment · also shown in the Tx report</div>
-    <div class="form2" style="margin-top:8px"><div><label class="lbl" for="vtBp">BP</label><input id="vtBp" class="fld" value="${esc(x.bp || '')}" placeholder="120/80" inputmode="numeric" autocomplete="off"></div>
+    <div class="form2" style="margin-top:8px"><div><label class="lbl" for="vtBp">BP</label>${bpQuick('id="vtBp"', x.bp, 'BP')}</div>
     <div><label class="lbl" for="vtHr">Pulse (BPM)</label><input id="vtHr" class="fld" type="number" min="0" value="${esc(x.hr || '')}"></div>
     <div><label class="lbl" for="vtO2">O2 sat (%)</label><input id="vtO2" class="fld" type="number" min="0" max="100" value="${esc(x.o2 || '')}"></div>
-    <div><label class="lbl" for="vtAt">Time</label><input id="vtAt" class="fld" type="time" value="${hhmm(x.at ?? nowMin())}"></div></div>
+    <div><label class="lbl" for="vtAt">Time</label>${timeQuick('id="vtAt"', hhmm(x.at ?? nowMin()), null, 'Time')}</div></div>
     <div class="row" style="margin-top:12px;justify-content:flex-end">${x.bp || x.hr || x.o2 ? `<button class="btn ghost" data-act="vitClear" data-k="${esc(key)}" data-w="${w}">Clear</button><span class="grow"></span>` : ''}<button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="vitSave" data-k="${esc(key)}" data-w="${w}">Save</button></div>`);
-  setTimeout(() => $('#vtBp')?.focus(), 30);
+  setTimeout(() => qFocus('vtBp'), 30);
 }
 async function vitSave(key, w, x){
   const v = visitGet(key) || {}; const vit = { ...(v.vit || {}) };
@@ -4711,16 +4920,17 @@ async function vitSave(key, w, x){
 }
 function openStart(key){
   const v = visitGet(key) || {}; const it = S.A.find(a => a.key === key); const x = (v.vit || {}).init || {};
+  const sg = !String(v.bay ?? '').trim() ? baySuggest().get(key) : null;
   openModal(`<h2>Room time + Initial vitals</h2><div class="small muted">${esc(nm(it?.mrn))} · ${fmtT(it?.time)} appointment</div>
-    <div class="form2" style="margin-top:8px"><div><label class="lbl" for="vsT">Room time</label><input id="vsT" class="fld" type="time" value="${hhmm(v.start ?? nowMin())}"></div>
-    <div><label class="lbl" for="vsB">Bay #</label><input id="vsB" class="fld" value="${esc(v.bay || '')}" placeholder="optional"></div>
-    <div><label class="lbl" for="vtBp">Initial BP</label><input id="vtBp" class="fld" value="${esc(x.bp || '')}" placeholder="120/80" inputmode="numeric" autocomplete="off"></div>
+    <div class="form2" style="margin-top:8px"><div><label class="lbl" for="vsT">Room time</label>${timeQuick('id="vsT"', hhmm(v.start ?? nowMin()), it?.time, 'Room time')}</div>
+    <div><label class="lbl" for="vsB">Bay #</label><div class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><input id="vsB" class="fld" value="${esc(v.bay || '')}" placeholder="${sg ? 'Suggested: ' + esc(sg.bay) : 'Required'}" autocomplete="off" style="max-width:120px"><label class="opt" title="Bay not known yet: set it within ${BAY_TBD_MIN} min of rooming"><input type="checkbox" id="vsTbd" ${v.bayTbd && !v.bay ? 'checked' : ''}> TBD</label></div>${sg ? `<div class="small muted">Suggested Bay ${esc(sg.bay)}${sg.usual ? ' (their usual)' : ' (free)'} <button class="linkbtn" data-act="bayUse" data-v="${esc(sg.bay)}">Use it</button></div>` : ''}</div>
+    <div><label class="lbl" for="vtBp">Initial BP</label>${bpQuick('id="vtBp"', x.bp, 'BP')}</div>
     <div><label class="lbl" for="vtHr">Pulse (BPM)</label><input id="vtHr" class="fld" type="number" min="0" value="${esc(x.hr || '')}"></div>
     <div><label class="lbl" for="vtO2">O2 sat (%)</label><input id="vtO2" class="fld" type="number" min="0" max="100" value="${esc(x.o2 || '')}"></div></div>
     <div class="lbl" style="margin-top:10px">PRN administered <span class="muted">(optional; shows on the provider’s Teams card)</span></div><div id="prnBox">${(prnStart(key), prnHTML())}</div>
     <div class="small muted" style="margin-top:8px">Initial vitals are timed at the room time. The ${esc(CFG.vitalsMin)}-min vitals run from the dose time (saved when you Administer), then final vitals ${esc(CFG.disAfter)} min later (change in Settings).</div>
     <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="vStartSave" data-k="${esc(key)}">Save</button></div>`);
-  setTimeout(() => $('#vtBp')?.focus(), 30);
+  setTimeout(() => qFocus('vtBp'), 30);
 }
 // Card › edit: move the visit to another clinician and/or time (kept in the tracker, not NextGen), fix room / discharge times.
 function openVisitEdit(key){
@@ -4775,7 +4985,7 @@ async function baysSave(){
 // ----- check-out form (same order as the paper post-treatment form) -----
 function coDefaults(key){
   const v = visitGet(key) || {}; const o = v.form || {};
-  return Object.assign({ self: 'self', disc: null, unreal: null, sed10: null, nausea: false, dizzy: false, safe: null, ride: null, exp: null, notes: '', sedMin: '', dissMin: '', ngSed: null, gait: false, rescue: JSON.parse(JSON.stringify(v.rescue || [])) }, JSON.parse(JSON.stringify(o)), { rescue: JSON.parse(JSON.stringify(v.rescue || [])), vit: JSON.parse(JSON.stringify(v.vit || {})), rechk: JSON.parse(JSON.stringify(v.rechk || [])) });
+  return Object.assign({ self: 'self', disc: null, unreal: null, sed10: null, nausea: false, dizzy: false, safe: null, ride: null, exp: null, notes: '', sedMin: '', dissMin: '', sedNI: false, dissNI: false, ngSed: null, gait: false, rescue: JSON.parse(JSON.stringify(v.rescue || [])) }, JSON.parse(JSON.stringify(o)), { rescue: JSON.parse(JSON.stringify(v.rescue || [])), vit: JSON.parse(JSON.stringify(v.vit || {})), rechk: JSON.parse(JSON.stringify(v.rechk || [])) });
 }
 function coNote(c){
   const miss = []; const L = n => n == null ? (miss.push('x'), '[___]') : LVL[n].toLowerCase();
@@ -4784,8 +4994,8 @@ function coNote(c){
   out.push(`Pt rated sedation ${c.sed10 ?? (miss.push('sed'), '[___]')}/10.`);
   out.push(c.disc === 0 ? 'Pt says they did not feel disconnected from the world.' : `Pt says they felt - ${L(c.disc)} - disconnected from the world.`);
   out.push(c.unreal === 0 ? 'Pt says things did not seem dream like.' : `Pt says things were - ${L(c.unreal)} - dream like.`);
-  out.push(`Sedation lasted ${String(c.sedMin).trim() || (miss.push('sm'), '[___]')}min.`);
-  out.push(`Dissociation lasted ${String(c.dissMin).trim() || (miss.push('dm'), '[___]')}min.`);
+  out.push(c.sedNI ? 'Sedation duration: not indicated by patient.' : `Sedation lasted ${String(c.sedMin).trim() || (miss.push('sm'), '[___]')}min.`);   // left blank on the form, patient already gone
+  out.push(c.dissNI ? 'Dissociation duration: not indicated by patient.' : `Dissociation lasted ${String(c.dissMin).trim() || (miss.push('dm'), '[___]')}min.`);
   out.push(`Pt rated today's experience as ${c.exp || (miss.push('exp'), '[___]')}.`);
   if (!c.nausea && !c.dizzy) out.push('Pt did not experience nausea/upset stomach or dizziness.');
   else if (c.nausea && c.dizzy) out.push('Pt experienced nausea/upset stomach and dizziness.');
@@ -4808,7 +5018,7 @@ function coOutHTML(){
   const ngLvl = v => v == null ? '<span class="warnText">not answered</span>' : `<b>${v}</b> = ${esc(LVL[v])}`;
   const stop = c.safe === 'no' || c.ride === 'no';
   const lk = leftKit(todayModel(todaySerial()).find(i => i.a.key === S.coKey));
-  return `${lk ? leftMsgHTML(lk, false) + '<div class="small muted" style="margin:-4px 0 8px">Use Dispose… on the visit card after you close this.</div>' : ''}${stop ? '<div class="msg bad"><b>Not ready to discharge.</b> The patient did not confirm feeling safe to leave and/or a ride home — follow the clinic’s discharge protocol and notify the provider.</div>' : ''}
+  return `${coLeaveHTML()}${lk ? leftMsgHTML(lk, false) + '<div class="small muted" style="margin:-4px 0 8px">Use Dispose… on the visit card after you close this.</div>' : ''}${stop ? '<div class="msg bad"><b>Not ready to discharge.</b> The patient did not confirm feeling safe to leave and/or a ride home — follow the clinic’s discharge protocol and notify the provider.</div>' : ''}
     <div class="ngbox"><div class="small" style="font-weight:800;margin-bottom:6px">NextGen · Treatment report — enter in this order</div>
       <ol class="small" style="margin:0;padding-left:18px;display:grid;gap:4px">
         <li>Disconnected from yourself or the world: ${ngLvl(c.disc)}</li>
@@ -4818,6 +5028,104 @@ function coOutHTML(){
         <li>Note text ↓ ${n.missing ? `<span class="warnText">${n.missing} blank${n.missing > 1 ? 's' : ''} marked [___]</span>` : ''}</li>
       </ol></div>
     `;
+}
+// At discharge: what's still open for this patient (consent / protocol, MADRS, booking, checklist, PRN to log). The Tx report itself is ticked after.
+function coLeaveHTML(){
+  if (!S.coFinal) return ''; const i = todayModel(todaySerial()).find(x => x.a.key === S.coKey); if (!i) return '';
+  const m = esc(i.a.mrn), L = [], d = docState(i);
+  if (i.needsProto) L.push(`New protocol and consent needed <button class="linkbtn" data-act="consent" data-m="${m}">Print consent</button>`);
+  if (i.needsMadrs) L.push('MADRS due: collect it before they leave');
+  if (i.needsSched && !taskGet(i.a.mrn, 'sched')) L.push(`Next visits: only booked through ${i.thru ? fmtD(i.thru) : '—'}`);
+  for (const [t, l] of docItems(i)) if (!d[t] && t !== 'tx') L.push(`${esc(l)} not ticked`);
+  for (const x of todosFor(i.a.key)) if (!x.done) L.push(`To-do: ${esc(x.t || x.text || '')}`);
+  if (prnPend(visitGet(i.a.key)).length) L.push('PRN ordered but not logged');
+  return (L.length ? `<div class="msg warn"><b>Before they leave:</b><ul style="margin:4px 0 0;padding-left:18px">${L.map(x => `<li>${x}</li>`).join('')}</ul></div>` : '')
+    + `<div id="coLuma">${lumaOpenFor(i) ? lumaHTML(i) : ''}</div>`;
+}
+// ---------- Luma check-in: the feed in the workbook, the pill and the in-clinic tasks ----------
+// The pane pulls the feed (lumaPull) and saves this tracker's rows as the shared eskLuma setting, so full screen and ESK Bays see them.
+function lumaIdx(){
+  const d = S.lumaDoc; if (!d || !Array.isArray(d.rows)) return null;
+  if (S._lumaIdx?.d !== d) S._lumaIdx = { d, m: lumaIndex(d, d.rows.map(r => r.per)) };
+  return S._lumaIdx.m;
+}
+const lumaFor = i => { const m = lumaIdx(); return m && i?.a ? lumaState(m.get(eligKey(i.a.mrn) + '|' + isoOf(todaySerial())), visitGet(i.a.key)) : null; };
+const lumaOpenFor = i => { const s = lumaFor(i); return !!s && s.phase !== 'pre' && !s.complete; };
+function lumaAsOf(){
+  const at = Date.parse(S.lumaDoc?.generatedAt || ''); if (!at) return '';
+  const t = new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return Date.now() - at > LUMA_STALE_MS ? `<b class="warnText">Luma as of ${t}, not updating</b>` : `Luma as of ${t}`;
+}
+// Today card + discharge window. Not roomed: the patient's progress (they can still finish at home or in the lobby).
+// Roomed or discharged with items open: one row per group to tick off in clinic; copay is "Collected" for the group.
+function lumaHTML(i){
+  const s = lumaFor(i); if (!s) return '';
+  const p = lumaPill(s), k = esc(i.a.key), head = `<div class="ckhead"><span class="ckpill ${p.tone}">${esc(p.text)}</span><span class="small muted">${lumaAsOf()}</span></div>`;
+  if (s.complete && !s.items.some(x => x.tick || x.none)) return `<div class="ckbox">${head}</div>`;
+  const ck = visitGet(i.a.key)?.ck || {};
+  const done = (t, n) => `<span class="okText">✓ ${esc(t.by || '')} ${fmtT(t.at)}</span> <button class="linkbtn" data-act="ckUndo" data-k="${k}" data-n="${esc(n)}">Undo</button>`;
+  const btn = (n, lab) => `<button class="btn sm" data-act="ckTick" data-k="${k}" data-n="${esc(n)}">${lab}</button>`;
+  const ben = benOf(i.a.mrn), money = [s.due ? 'Due ' + lumaMoney(s.due) : '', s.paidCents ? `Luma copay ${lumaMoney(s.copayCents)}, paid ${lumaMoney(s.paidCents)}` : '',
+    ben?.deductibleremaining ? 'Ded left ' + ben.deductibleremaining : '', ben?.oopremaining ? 'OOP left ' + ben.oopremaining : ''].filter(Boolean).join(' · ');
+  const rows = LUMA_GROUPS.map(([g, h]) => { const L = s.items.filter(x => x.g === g && !x.luma); if (!L.length) return '';
+    if (g === 'copay') return `<li><span class="ckn"><b>${h}</b>${money ? ` <span class="muted">· ${esc(money)}</span>` : ''}<span class="small muted"> (${esc(L.map(x => x.n).join(', '))})</span></span>${L[0].none ? '<span class="okText">✓ Nothing due</span>' : ck.copay ? done(ck.copay, 'copay') : btn('copay', 'Mark Collected')}</li>`;
+    return L.map(x => `<li><span class="ckn"><b>${h}</b> · ${esc(x.n)}</span>${x.tick ? done(x.tick, x.n) : btn(x.n, 'Done')}</li>`).join(''); }).join('');
+  const lead = s.complete ? '' : s.phase === 'pre' ? 'Not finished in Luma. They can still do it before the visit, or do it with them now. All of it is needed before discharge:' : 'Not finished in Luma. Do these in clinic before discharge:';
+  return `<div class="ckbox${s.complete ? '' : s.phase === 'pre' ? ' pre' : ' open'}">${head}${lead ? `<div class="small">${lead}</div>` : ''}<ul class="cklist">${rows}</ul></div>`;
+}
+async function lumaTick(key, n, on){
+  const v = visitGet(key) || {}, ck = { ...(v.ck || {}) };
+  if (on) ck[n] = { at: nowMin(), by: CFG.me || '' }; else delete ck[n];
+  await visitSet(key, { ck });
+  const i = todayModel(todaySerial()).find(x => x.a.key === key), box = $('#coLuma'); if (box && i) box.innerHTML = lumaHTML(i);
+  render();
+}
+// Demo: made-up check-ins for today's demo visits (one complete, one part done, one not started), no network.
+function demoLuma(){
+  const T = todaySerial(), day = isoOf(T), L = todayModel(T).filter(i => i.a.active && !i.a.test);
+  const N = ['Patient Information', 'PHQ-9', 'GAD-7', 'Luma Pay Link'];
+  const rows = L.map((i, n) => ({ appt: 'demo' + n, per: i.a.mrn, date: day, time: '', status: 'confirmed', copayCents: n % 3 === 1 ? 4000 : 0, paidCents: 0,
+    lists: [{ name: 'Establish Patient Checklist', status: '', items: N.map((x, j) => ({ n: x, s: n % 3 === 0 ? 'completed' : n % 3 === 1 ? (j < 1 ? 'completed' : 'pending') : 'pending' })) }] }));
+  return { contract: 'esk-luma-checkin v1', generatedAt: new Date().toISOString(), date: day, rows };
+}
+async function lumaPull(auto){
+  if (S._lumaBusy || !S.store) return; S._lumaBusy = true; S._lumaAt = Date.now();
+  const fail = (msg, e) => { if (e) console.error('Luma check-in feed:', e); S.lumaErr = msg; if (!auto) toast('bad', esc(msg)); render(); };
+  try {
+    let j;
+    if (!S.store.live) j = demoLuma();
+    else {
+      let cfg; try { cfg = (await nfyCall('readNotifySettings')).config || {}; } catch (e){ return fail('Couldn’t read the Settings sheet. Try again.', e); }
+      const url = String(cfg[LUMA_URL_KEY] || '').trim();
+      if (!url || !nfyFlowOk(url)) return auto ? undefined : fail(url ? 'The saved Luma check-in URL isn’t a flow URL. An admin can paste it again in Settings.' : 'No Luma check-in URL yet. An admin adds it in Settings › Luma check-in.');
+      if (!auto) busy('Getting Luma check-in…');
+      let r; try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ tracker: 'ESK', feed: 'luma-checkin' }) }); }
+      catch (e){ return fail('Couldn’t reach the Luma check-in feed. Check you’re online, then try again.', e); }
+      if (!r.ok) return fail('The Luma check-in feed didn’t answer. Ask an admin to check the flow’s run history.', 'HTTP ' + r.status);
+      j = lumaParse(await r.text());
+      if (!j) return fail('The Luma check-in feed sent something that isn’t the check-in file. Nothing was changed.', 'unreadable answer');   // never log the content: it holds patient data
+    }
+    const keep = new Set(S.P.map(p => eligKey(p.mrn)).filter(Boolean));
+    const doc = { generatedAt: j.generatedAt, date: j.date, pulledAt: new Date().toISOString(), rows: j.rows.filter(r => keep.has(eligKey(r.per))) };
+    S.lumaDoc = doc; S.lumaErr = '';
+    if (S.store.live) await S.store.setDoc('eskLuma', doc); else S.store.setDoc?.('eskLuma', doc);
+    render();
+    if (!auto) toast('ok', `Luma check-in updated: ${doc.rows.length} visit${doc.rows.length === 1 ? '' : 's'} today.`);
+  } finally { S._lumaBusy = false; if (!auto) busy(false); }
+}
+// The visit's kit (administered, else pulled, else the suggested one): lot and serial, each a copy button for the NextGen treatment report.
+const tdKitOf = i => i?.adminKit || i?.pulledKit || i?.suggest || null;
+function tdKitCopy(i){
+  const k = tdKitOf(i); if (!k || k.test) return '';
+  const b = (lab, val) => val ? `<button class="btn inline" data-act="copyTxt" data-v="${esc(val)}" data-l="${lab}" title="Copy the ${lab} for the NextGen treatment report">${lab} ${esc(val)} ⧉</button>` : '';
+  const h = b('Lot', String(k.lot ?? '').trim()) + b('SN', String(k.serial ?? '').trim());
+  return h ? `<div class="tkit small">${h}</div>` : '';
+}
+// Medication block beside the visit's main button: dose, pharmacy, which kit, lot + serial to copy.
+function tdMedInfo(i){
+  if (!i?.a?.active) return ''; const k = tdKitOf(i); if (!k) return '';
+  const st = i.adminKit ? `Administered ${esc(i.adminKit.adminRaw ?? i.inf.mg)} mg` : i.pulledKit ? 'Kit pulled' : 'Kit to use';
+  return `<div class="tmedi"><div class="small"><b>${esc(i.inf.mg ?? k.recv ?? '?')} mg</b> · ${esc(PH_LABEL[k.pharm] || k.pharm || '')} · <span class="muted">${st}</span></div>${tdKitCopy(i) || '<div class="small muted">No lot or serial on the Inventory row</div>'}</div>`;
 }
 function openCheckout(key){
   S.co = coDefaults(key); S.coKey = key; const pv = visitGet(key) || {}; S.coEdit = pv.noteEdited && pv.note ? pv.note : null;
@@ -4835,15 +5143,15 @@ function openCheckout(key){
     <div class="cocols"><div class="coform">
       <div class="small" style="font-weight:800;margin-top:6px">Vitals <span class="muted" style="font-weight:500">(same as the card)</span></div>
       <div class="vitgrid small"><span></span><b>BP</b><b>Pulse</b><b>O2 %</b><b>Time</b>${VIT().map(([w, l]) => { const x = S.co.vit[w] || {}; const due = w === 'init' ? (v.start ?? it?.time) : obsAt(v) != null ? (w === 'mid' ? v40At(v) : disAt(obsAt(v))) : null;
-        return `<span class="vh">${esc(l)}${due != null ? ` <span class="muted">due ${fmtT(due)}</span>` : ''}</span><input class="fld" data-cv="${w}|bp" value="${esc(x.bp || '')}" placeholder="120/80" aria-label="${esc(l)} BP"><input class="fld" type="number" min="0" data-cv="${w}|hr" value="${esc(x.hr || '')}" aria-label="${esc(l)} pulse"><input class="fld" type="number" min="0" max="100" data-cv="${w}|o2" value="${esc(x.o2 || '')}" aria-label="${esc(l)} O2"><input class="fld" type="time" data-cv="${w}|at" value="${x.at != null && x.at !== '' ? hhmm(+x.at) : ''}" aria-label="${esc(l)} time">`; }).join('')}</div>
+        return `<span class="vh">${esc(l)}${due != null ? ` <span class="muted">due ${fmtT(due)}</span>` : ''}</span>${bpQuick(`data-cv="${w}|bp"`, x.bp, l + ' BP')}<input class="fld" type="number" min="0" data-cv="${w}|hr" value="${esc(x.hr || '')}" aria-label="${esc(l)} pulse"><input class="fld" type="number" min="0" max="100" data-cv="${w}|o2" value="${esc(x.o2 || '')}" aria-label="${esc(l)} O2"><input class="fld" type="time" data-cv="${w}|at" value="${x.at != null && x.at !== '' ? hhmm(+x.at) : ''}" aria-label="${esc(l)} time">`; }).join('')}</div>
       ${(v.rechk || []).length ? `<div class="small" style="margin-top:6px"><b>Rechecks:</b> ${v.rechk.map(x => `${fmtT(fromHHMM(x.at))} ${esc(rkText(x))}${x.why ? ' (' + esc(x.why) + ')' : ''}`).join('; ')} <span class="muted">· edit with Recheck vitals / PRN on the visit</span></div>` : ''}
       <div class="small" style="font-weight:800;margin-top:12px">Patient form <span class="muted" style="font-weight:500">(same order as the paper form)</span></div>
       ${radio('self', [['self', 'Pt self-answered'], ['staff', 'Staff assisted']])}
       <div class="q">Did you feel disconnected from yourself or the world?</div>${radio('disc', disLab.map((l, i) => [i, l]))}
       <div class="q">Did things seem unreal to you, as if you were in a dream?</div>${radio('unreal', unLab.map((l, i) => [i, l]))}
-      <div class="q">About how long did you feel disconnected or dream-like?</div><div class="row" style="gap:6px;margin-top:4px"><input class="fld" type="number" min="0" data-co="dissMin" value="${esc(S.co.dissMin)}" style="max-width:90px"><span class="small muted">minutes</span></div>
+      <div class="q">About how long did you feel disconnected or dream-like?</div><div class="row" style="gap:6px;margin-top:4px"><input class="fld" type="number" min="0" data-co="dissMin" value="${esc(S.co.dissMin)}" style="max-width:90px"><span class="small muted">minutes</span><label class="opt"><input type="checkbox" data-co="dissNI" ${S.co.dissNI ? 'checked' : ''}> Not indicated by patient</label></div>
       <div class="q">How sedated did you feel? (1 = alert, 10 = fast asleep)</div>${radio('sed10', [1,2,3,4,5,6,7,8,9,10].map(n => [n, n]))}
-      <div class="q">About how long did you feel sedated?</div><div class="row" style="gap:6px;margin-top:4px"><input class="fld" type="number" min="0" data-co="sedMin" value="${esc(S.co.sedMin)}" style="max-width:90px"><span class="small muted">minutes</span></div>
+      <div class="q">About how long did you feel sedated?</div><div class="row" style="gap:6px;margin-top:4px"><input class="fld" type="number" min="0" data-co="sedMin" value="${esc(S.co.sedMin)}" style="max-width:90px"><span class="small muted">minutes</span><label class="opt"><input type="checkbox" data-co="sedNI" ${S.co.sedNI ? 'checked' : ''}> Not indicated by patient</label></div>
       <div class="q">Side effects</div><div class="opts"><label class="opt"><input type="checkbox" data-co="nausea" ${S.co.nausea ? 'checked' : ''}> Nausea and/or upset stomach</label><label class="opt"><input type="checkbox" data-co="dizzy" ${S.co.dizzy ? 'checked' : ''}> Dizziness</label></div>
       <div class="q">Feel able and safe to walk out of the clinic today?</div>${radio('safe', [['yes', 'Yes'], ['no', 'No']])}
       <div class="q">Confirm a ride home today?</div>${radio('ride', [['yes', 'Yes'], ['no', 'No']])}
@@ -5024,7 +5332,7 @@ function openAdmin(key){
   }
   const pk = pc && [...S.K, ...testKitsToday()].find(k => k.id === pc.kit && !k.administered);   // the provider's confirmed kit and time come first
   const kit = pk || it.pulledKit || it.suggest || null;
-  S.adm = { key, kitId: kit?.id || null, mg: it.inf.mg || kit?.recv || 84, tech: CFG.me, sup: CFG.sup, at: hhmm(pc ? pc.at : nowMin()), msg: null };
+  S.adm = { key, kitId: kit?.id || null, mg: it.inf.mg || kit?.recv || 84, tech: CFG.me, sup: CFG.sup, at: hhmm(pc ? pc.at : nowMin()), msg: null, focusT: true };
   renderAdmin();
 }
 function renderAdmin(){
@@ -5043,8 +5351,10 @@ function renderAdmin(){
   const pc = visitGet(it.a.key)?.pc;
   if (pc && k && !String(k.serial || '').toUpperCase().endsWith(pc.sn)) warns.push(`The provider confirmed kit …${esc(pc.sn)}; this kit ends in …${esc(String(k.serial || '').slice(-4))}.`);
   if (!S.adm.tech) probs.push('Enter the treating technician.');
-  if (!S.adm.sup) probs.push('Enter the supervising physician.');
+  if (!S.adm.sup) probs.push('Enter who is providing on-site supervision.');
   if (fromHHMM(S.adm.at) == null) probs.push('Enter the time the dose was administered.');
+  const far = admFar(it), farHTML = far && S.adm.farOk !== S.adm.at ? `<div class="msg warn">${far} <button class="btn sm" data-act="admFarOk">Yes, ${fmtT(fromHHMM(S.adm.at))} is right</button></div>` : '';
+
   const obj = { administeredmg: +S.adm.mg, dateadministered: { date: S.day }, treatingtechnician: S.adm.tech, supervisingphysician: S.adm.sup, ...prnTotals(visitGet(it.a.key)?.rescue) };
   if (k && !k.mrn) obj.mrn = mrnVal(it.a.mrn);
   if (k && !k.comments) obj.comments = nm(it.a.mrn);
@@ -5060,15 +5370,16 @@ function renderAdmin(){
     <div class="form2">
       <div><label class="lbl" for="admMg">Administered (mg)</label><select id="admMg" class="fld" data-adm="mg">${[56, 84, 28, 70, 14].map(v => `<option ${+S.adm.mg === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div><label class="lbl">Date administered</label><input class="fld ro" value="${fmtD(S.day, 'full')}" readonly></div>
-      <div><label class="lbl" for="admAt">Time administered <span class="muted">(vitals timers start here)</span></label><input id="admAt" class="fld" type="time" data-adm="at" value="${esc(S.adm.at || '')}"></div>
+      <div><label class="lbl" for="admAt">Time administered <span class="muted">(vitals timers start here)</span></label>${timeQuick('id="admAt" data-adm="at"', S.adm.at, it.a.time, 'Time administered')}</div>
       <div><label class="lbl" for="admTech">Treating technician</label><input id="admTech" class="fld" data-adm="tech" list="dlTech" value="${esc(S.adm.tech)}"></div>
-      <div><label class="lbl" for="admSup">Supervising physician</label><input id="admSup" class="fld" data-adm="sup" list="dlSup" value="${esc(S.adm.sup)}"></div>
+      <div><label class="lbl" for="admSup">On-Site Supervision</label><input id="admSup" class="fld" data-adm="sup" list="dlSup" value="${esc(S.adm.sup)}"></div>
     </div>
     ${datalist('dlTech', distinct('kits', 'treatingtechnician'))}${datalist('dlSup', distinct('kits', 'supervisingphysician'))}
-    ${probs.map(p => `<div class="msg bad">${p}</div>`).join('')}${warns.map(p => `<div class="msg warn">${p}</div>`).join('')}${msgHTML(S.adm.msg)}
+    ${farHTML}${probs.map(p => `<div class="msg bad">${p}</div>`).join('')}${warns.map(p => `<div class="msg warn">${p}</div>`).join('')}${msgHTML(S.adm.msg)}
     ${k?.test ? '<div class="writes"><b>Test patient:</b> nothing is written to the workbook.</div>' : k ? `<div class="writes"><b>Will write to Inventory row ${k.r + 3}:</b>${describe('kits', out)}</div>` : ''}
-    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="admSave" ${probs.length ? 'disabled' : ''}>${fin ? 'Finish administration' : 'Record administration'}</button></div>`);
+    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="admSave" ${probs.length || farHTML ? 'disabled' : ''}>${fin ? 'Finish administration' : 'Record administration'}</button></div>`);
   if (!k) setTimeout(() => $('#admScan')?.focus(), 30);
+  else if (S.adm.focusT){ S.adm.focusT = false; setTimeout(() => qFocus('admAt'), 30); }
 }
 async function adminSave(){
   const it = todayModel(S.day).find(i => i.a.key === S.adm.key); const k = kitById(S.adm.kitId); if (!it || !k) return;
@@ -5080,7 +5391,8 @@ async function adminSave(){
   const ok = await write('Recording administration…', () => S.store.update('kits', k.r, S.tables.kits.snap(k.r), out), `Recorded ${S.adm.mg} mg for ${nm(it.a.mrn)}.`);
   if (ok){ const d = isoOf(S.day); if (S.pull[d]) { delete S.pull[d][it.a.key]; savePull(); } const { tech } = S.adm; const at = fromHHMM(S.adm.at); if (at != null) await visitSet(it.a.key, { adm: at }); closeModal(); render();
     const nk = S.K.find(x => x.id === k.id);   // less than the whole kit given: dispose of the leftover sprayers and log it now (compliance)
-    if (nk && nk.partialOpen) openDispose(nk.id, { after: true, pct: tech });
+    if (nk && nk.partialOpen) openDispose(nk.id, { after: true, pct: tech, mrn: it.a.mrn });
+    else if (doseFlag(it.a.mrn)) openDoseFix(it.a.mrn);
   }
 }
 
@@ -5775,7 +6087,7 @@ function kitHistHTML(k){
 // (function declarations: the board can render before this part of the script has run)
 function sprayersText(mg){ const n = mg / 28; return mg > 0 && Number.isInteger(n) ? `${n} sprayer${n === 1 ? '' : 's'} (${mg} mg)` : `${mg} mg`; }   // each device holds 28 mg
 function leftKit(i){ const k = i?.adminKit; return k && !k.test && k.partialOpen ? k : null; }
-function leftMsgHTML(k, btn){ return `<div class="msg bad"><b>Leftover not disposed.</b> ${esc(k.admin)} mg was administered from a ${esc(k.recv)} mg kit. Dispose of the remaining ${sprayersText(k.remaining)} and record it: method, mg, witness (disposing PCT) and practice manager. This is a compliance record.${btn ? ` <button class="btn sm" data-act="dispose" data-id="${esc(k.id)}">Dispose…</button>` : ''}</div>`; }
+function leftMsgHTML(k, btn){ return `<div class="msg bad"><b>Leftover not disposed.</b> ${esc(k.admin)} mg was administered from a ${esc(k.recv)} mg kit. Dispose of the remaining ${sprayersText(k.remaining)} and record it: method, mg, Witness #1 (PCT) and Witness #2 (Practice Manager if on-site). This is a compliance record.${btn ? ` <button class="btn sm" data-act="dispose" data-id="${esc(k.id)}">Dispose…</button>` : ''}</div>`; }
 // The witness is the Disposing PCT column; the practice manager has to be present and is recorded as is.
 function dispObj(k){
   const obj = { markedfordisposal: 'Yes', dateofdisposal: { date: todaySerial() }, disposalmethod: S.disp.method, mgdisposed: +S.disp.mg, disposingpct: S.disp.pct, practicemanager: S.disp.pm };
@@ -5785,7 +6097,7 @@ function dispObj(k){
 function openDispose(id, o = {}){
   const k = S.K.find(x => x.id === id); if (!k) return;
   // no default method: the person disposing has to say how (Blue Bin, Spravato Return, ...)
-  S.disp = { id, method: '', mg: k.remaining ?? k.recv ?? '', pct: o.pct || CFG.me, pm: CFG.pm, after: !!o.after };
+  S.disp = { id, method: '', mg: k.remaining ?? k.recv ?? '', pct: o.pct || CFG.me, pm: CFG.pm, after: !!o.after, mrn: o.mrn || '' };
   renderDispose();
 }
 function renderDispose(){
@@ -5793,15 +6105,15 @@ function renderDispose(){
   const { out } = changesFor('kits', dispObj(k)); const probs = [], warns = [];
   if (!S.disp.method) probs.push('Choose the disposal method.');
   if (!(+S.disp.mg > 0)) probs.push('Enter mg disposed.');
-  if (!S.disp.pct) probs.push('Enter the witness (disposing PCT).'); if (!S.disp.pm) probs.push('Enter the practice manager who is present.');
+  if (!S.disp.pct) probs.push('Enter Witness #1 (PCT).'); if (!S.disp.pm) probs.push('Enter Witness #2 (Practice Manager if on-site).');
   if (k.administered && k.recv > 0 && +S.disp.mg > 0 && k.admin + +S.disp.mg !== k.recv) warns.push(`${k.recv} mg kit − ${k.admin} mg administered = ${k.recv - k.admin} mg left; you’re recording ${esc(S.disp.mg)} mg disposed.`);
   const methods = S.ref.disposalmethod || ['Blue Bin', 'Spravato Return'];
   openModal(`<h2>${S.disp.after ? 'Dispose of the leftover sprayers' : 'Dispose'} — row ${k.r + 3}</h2><div class="muted small">${kitLine(k)}</div>
     ${k.administered && k.partialOpen ? `<div class="msg bad"><b>Required.</b> ${esc(k.admin)} mg was administered from a ${esc(k.recv)} mg kit. Dispose of the remaining ${sprayersText(k.remaining)} now and record it below. Until it’s recorded the visit stays flagged.</div>` : ''}
     <div class="form2"><div><label class="lbl" for="dMethod">Disposal method</label><select id="dMethod" class="fld" data-disp="method" required><option value="" ${S.disp.method ? '' : 'selected'}>Choose…</option>${methods.map(v => `<option ${v === S.disp.method ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
       <div><label class="lbl" for="dMg">mg disposed</label><input id="dMg" class="fld" type="number" data-disp="mg" value="${esc(S.disp.mg)}"></div>
-      <div><label class="lbl" for="dPct">Witness <span class="muted">(Disposing PCT)</span></label><input id="dPct" class="fld" data-disp="pct" list="dlPct" value="${esc(S.disp.pct)}"></div>
-      <div><label class="lbl" for="dPm">Practice manager <span class="muted">(must be present)</span></label><input id="dPm" class="fld" data-disp="pm" list="dlPm" value="${esc(S.disp.pm)}"></div>
+      <div><label class="lbl" for="dPct">Witness #1 <span class="muted">(PCT)</span></label><input id="dPct" class="fld" data-disp="pct" list="dlPct" value="${esc(S.disp.pct)}"></div>
+      <div><label class="lbl" for="dPm">Witness #2 <span class="muted">(Practice Manager if on-site)</span></label><input id="dPm" class="fld" data-disp="pm" list="dlPm" value="${esc(S.disp.pm)}"></div>
       <div><label class="lbl">Date of disposal</label><input class="fld ro" value="${fmtD(todaySerial(), 'full')}" readonly></div></div>
     ${datalist('dlPct', distinct('kits', 'disposingpct'))}${datalist('dlPm', distinct('kits', 'practicemanager'))}
     ${probs.map(p => `<div class="msg bad">${p}</div>`).join('')}${warns.map(p => `<div class="msg warn">${p}</div>`).join('')}
@@ -5814,7 +6126,7 @@ async function dispSave(){
   const obj = dispObj(k);
   if (!wbHas('pm') && String(S.disp.pm || '').trim()) saveClinic({ pm: String(S.disp.pm).trim() }).catch(e => console.error(e));   // the first practice manager entered becomes the workbook's
   const { out } = changesFor('kits', obj);
-  if (await write('Recording disposal…', () => S.store.update('kits', k.r, S.tables.kits.snap(k.r), out), 'Disposal recorded.')){ closeModal(); render(); }
+  if (await write('Recording disposal…', () => S.store.update('kits', k.r, S.tables.kits.snap(k.r), out), 'Disposal recorded.')){ const dm = S.disp.after && S.disp.mrn; closeModal(); render(); if (dm && doseFlag(dm)) openDoseFix(dm); }
 }
 
 // ---------- generic row editor ----------
@@ -5904,6 +6216,12 @@ function confirmClear(){ if (S._clr && Date.now() - S._clr < 4000){ S._clr = 0; 
 //   S.open                       { [id]: true|false } for every <details data-open="<id>">; a toggle listener keeps it, render() reads it back.
 const PAGES = {};
 const TICKS = [];
+// Luma check-in: the pane asks the feed every LUMA_EVERY_MS from 6 AM to 7:30 PM while today has visits that aren't done.
+TICKS.push(() => { if (S.loaded && S.store && !S.store.live && !S.lumaDoc && !S._lumaBusy && S.P?.length){ lumaPull(true); return; }   // demo: made-up check-ins once
+  if (!S.loaded || S.mode !== 'pane' || S.provView || !S.store?.live || S.store.remote || S._lumaBusy || !S.P?.length) return;
+  const t = nowMin(); if (t < 360 || t > 1170 || Date.now() - (S._lumaAt || 0) < LUMA_EVERY_MS) return;
+  if (!todayModel(todaySerial()).some(i => i.a.active && !i.a.cancelled && !visitGet(i.a.key)?.out)) return;
+  lumaPull(true); });
 TICKS.push(() => { if (S.unsaved && S.loaded && !S._writing && !formBusy()) saveVisit().catch(() => {}); });   // saveVisit failsafe: keep retrying an unsaved visit
 // Appointment list reminder (freshDue), at 4 PM: the banner appears (re-render) and a toast, once a day per panel.
 TICKS.push(() => { if (!S.loaded || S.provView || !S.store?.live || formBusy()) return; const due = freshDue(), T = todaySerial();
@@ -5944,25 +6262,67 @@ const tdM40 = v => ({ what: `${CFG.vitalsMin}-min vitals`, at: v40At(v), kind: '
 const tdFin = v => ({ what: 'Final vitals', at: disAt(obsAt(v)), kind: 'dis' });
 const tdRescue = v => (v?.rescue || []).length ? tag('warn', 'PRN: ' + v.rescue.map(r => r.med).join(', ')) : '';
 
+// Needs you now = exceptions and overdue steps (high BP / low O2, 40-min vitals late, PRN ordered or waiting on the provider,
+// leftover disposal, dose to sign, bay still TBD 25 min after rooming, final vitals late, no dose 15 min after rooming).
+// In chair = roomed and not discharged, everything on time. To finish = discharged with paperwork still open. Done = all of it.
+const DOSE_LATE_MIN = 15, BAY_TBD_MIN = 30, BAY_TBD_SOON = 25, LATE_AFTER = 5;
+const bayTbdOpen = v => !!v?.bayTbd && !String(v?.bay ?? '').trim();
+// The latest reading (initial / 40-min / final / rechecks, by time) when it is over the alert limits: { text, em, tag } or null.
+// Limits are notify.js's (BP over 140/90, SpO2 under 92, emergency at 180/120), so Today and the Teams card agree.
+function vitFlag(v){
+  if (!v) return null; const L = [];
+  for (const [w, x] of Object.entries(v.vit || {})) if (x && (x.bp || x.o2)) L.push({ t: x.at ?? (w === 'init' ? v.start : null) ?? 0, x });
+  for (const x of v.rechk || []) if (x.bp || x.o2) L.push({ t: fromHHMM(x.at) ?? 0, x });
+  if (!L.length) return null; const x = L.sort((a, b) => a.t - b.t)[L.length - 1].x;
+  const T = typeof NOTIFY_THRESHOLDS !== 'undefined' ? NOTIFY_THRESHOLDS : { emergency: { sys: 180, dia: 120 }, alert: { sys: 140, dia: 90 }, spo2Min: 92 };
+  const m = String(x.bp || '').match(/(\d{2,3})\s*\/\s*(\d{2,3})/), s = m ? +m[1] : null, d = m ? +m[2] : null, o2 = x.o2 !== '' && x.o2 != null && !isNaN(+x.o2) ? +x.o2 : null;
+  const em = !!m && (s >= T.emergency.sys || d >= T.emergency.dia), hi = !!m && (s > T.alert.sys || d > T.alert.dia), lo = o2 != null && o2 < T.spo2Min;
+  if (!hi && !lo) return null;
+  return { em, text: [hi && `BP ${s}/${d}`, lo && `O2 ${o2}%`].filter(Boolean).join(' · '), tag: em ? 'EMERGENCY' : hi ? 'High BP' : 'Low O2' };
+}
+// Not here LATE_AFTER min after the appointment and no initial vitals: the PCT can mark the patient late.
+const tdLateOk = (i, v, now) => i.a.active && !i.a.cancelled && i.a.time != null && !i.adminKit && v?.start == null && !v?.out && !vitGet(i.a.key, 'init') && now >= i.a.time + LATE_AFTER;
+// What's still open after discharge (empty = done): unticked checklist items, own to-dos, leftover disposal, an unlogged PRN.
+function tdFinish(i, v){
+  const d = docState(i), L = docItems(i).filter(([t]) => !d[t]).map(([, l]) => l);
+  if (typeof lumaOpenFor === 'function' && lumaOpenFor(i)) L.push('Luma check-in items');
+  for (const x of todosFor(i.a.key)) if (!x.done) L.push(x.t || x.text || 'to-do');
+  if (leftKit(i)) L.unshift('leftover disposal');
+  if (prnPend(v).length) L.push('PRN to log');
+  return L;
+}
 // One queue row per visit: group, sort rank, dot tone, state line and up to two tags.
 function tdRow(i, now, on){
   const a = i.a, key = a.key, v = visitGet(key);
   const r = { i, a, v, key, grp: 'wait', rank: 9, at: a.time ?? 0, tone: '', line: '' };
   r.tags = [a.test ? tag('warn', 'TEST') : '', leftKit(i) ? tag('bad', 'Dispose leftover') : '', i.noKit && !i.adminKit && a.active ? tag('bad', 'No kit') : '', i.needsMadrs && a.active ? tag('bad', 'MADRS') : '', a.isStart ? tag('info', 'Start') : ''].filter(Boolean).slice(0, 2);
   if (!a.active){ r.grp = 'off'; r.line = esc(a.hold ? 'Hold' : a.status || 'Not active'); return r; }
-  if (v?.out){ r.grp = 'done'; r.at = v.out.at; r.line = `Discharged ${fmtT(v.out.at)}`; return r; }
-  if (v?.start == null){ r.line = a.time == null ? 'No appointment time' : i.adminKit ? `Administered, no room time · booked ${fmtT(a.time)}` : tdLive({ what: 'Expected', at: a.time, kind: 'arr' }); return r; }
+  if (v?.out){ const fl = tdFinish(i, v); r.at = v.out.at;
+    if (!fl.length){ r.grp = 'done'; r.line = `Discharged ${fmtT(v.out.at)}`; return r; }
+    r.grp = 'fin'; r.tone = 'soon'; r.line = `Discharged ${fmtT(v.out.at)} · still to do: ${esc(fl.join(', '))}`; return r; }
+  if (v?.start == null){
+    const lateOk = tdLateOk(i, v, now);
+    r.rank = v?.late ? 0 : lateOk ? 1 : 9; r.tone = v?.late || lateOk ? 'late' : '';
+    if (v?.late) r.tags = [tag('bad', 'Late'), ...r.tags].slice(0, 2);
+    r.line = a.time == null ? 'No appointment time' : i.adminKit ? `Administered, no room time · booked ${fmtT(a.time)}` : v?.late ? `Running late${v.late.eta != null ? ' · expected ' + fmtT(v.late.eta) : ''}` : tdLive({ what: 'Expected', at: a.time, kind: 'arr' });
+    const lp = typeof lumaFor === 'function' ? lumaPill(lumaFor(i)) : null;
+    if (lp) r.tags = [...r.tags, tag(lp.tone === 'muted' ? 'info' : lp.tone, lp.text.replace('Check-in ', 'Luma '))].slice(0, 2);
+    return r; }
   if (!on.has(key)){ r.grp = 'done'; r.lost = true; r.at = v.start; r.line = 'Not discharged in the tracker'; return r; }
   const o = obsAt(v), mid = vitGet(key, 'mid'), fin = vitGet(key, 'fin'), d40 = o == null ? Infinity : v40At(v) - now, fd = finalDue(v);
-  const po = prnPend(v)[0], sign = techDue(i.adminKit);
+  const po = prnPend(v)[0], pa = prnAsk(v)[0], sign = techDue(i.adminKit), lk = leftKit(i), hb = vitFlag(v);
   const late = !mid && d40 < 0, soon = !mid && d40 >= 0 && d40 <= TD_SOON, noDose = !i.adminKit || o == null || sign;
-  const lk = leftKit(i);
-  r.grp = late || soon || noDose || fd || po || lk ? 'need' : 'chair';
-  r.rank = late ? 0 : soon ? 1 : noDose ? 2 : fd || po || lk ? 3 : 4;
-  r.tone = late ? 'late' : soon || r.rank === 2 || po ? 'soon' : 'ok';
+  const finLate = fd && !fin && o != null && now > disAt(o) + TD_SOON, bayLate = bayTbdOpen(v) && now >= v.start + BAY_TBD_SOON, doseLate = noDose && !sign && now - v.start >= DOSE_LATE_MIN;
+  r.why = hb ? 'bp' : late ? 'v40' : po ? 'prn' : pa ? 'ask' : lk ? 'left' : sign ? 'sign' : bayLate ? 'bay' : finLate ? 'fin' : doseLate ? 'dose' : '';
+  r.grp = r.why ? 'need' : 'chair';
+  r.rank = { bp: 0, v40: 0, prn: 1, ask: 1, left: 1, sign: 2, bay: 2, fin: 2, dose: 2 }[r.why] ?? 4;
+  r.tone = r.rank === 0 ? 'late' : r.why || soon ? 'soon' : 'ok';
   const nx = o == null ? null : !mid ? tdM40(v) : !fin ? tdFin(v) : null; r.at = o == null ? v.start : nx ? nx.at : disAt(o);
-  r.line = late || soon ? tdLive(tdM40(v)) : po ? `PRN ordered: ${esc(po.med)} ${esc(po.dose)}` : noDose ? `Roomed ${fmtT(v.start)} · ${sign ? 'sign the dose' : i.adminKit ? 'dose time not recorded' : 'dose not recorded'}` : nx ? tdLive(nx) : 'Ready to discharge';
+  r.line = hb ? `${esc(hb.text)} · recheck` : late || soon ? tdLive(tdM40(v)) : po ? `PRN ordered: ${esc(po.med)} ${esc(po.dose)}` : pa ? `PRN request: waiting on ${esc(pa.by || 'the provider')}` : lk ? 'Dispose of the leftover sprayers'
+    : bayLate ? `Bay not assigned · set it by ${fmtT(v.start + BAY_TBD_MIN)}` : noDose ? `Roomed ${fmtT(v.start)} · ${sign ? 'sign the dose' : i.adminKit ? 'dose time not recorded' : 'dose not recorded'}` : nx ? tdLive(nx) : 'Ready to discharge';
   if (po) r.tags = [tag('warn', 'PRN ordered'), ...r.tags].slice(0, 2);
+  if (hb) r.tags = [tag('bad', hb.tag), ...r.tags].slice(0, 2);
+  if (bayTbdOpen(v)) r.tags = [...r.tags.slice(0, 1), tag(bayLate ? 'bad' : 'warn', 'Bay TBD')];
   return r;
 }
 // Today's groups. On site = roomed, not discharged, at most 60 min past final vitals due, one per bay (the most recently roomed).
@@ -5973,11 +6333,11 @@ function tdModel(){
   const bay = new Map(); for (const x of inC){ const b = String(x.v.bay || '').trim().toLowerCase() || 'k:' + x.i.a.key; const o = bay.get(b); if (!o || x.v.start > o.v.start) bay.set(b, x); }
   const on = new Set([...bay.values()].map(x => x.i.a.key));
   const rows = live.map(i => tdRow(i, now, on)); const g = k => rows.filter(r => r.grp === k);
-  const need = g('need').sort((x, y) => x.rank - y.rank || x.at - y.at), chair = g('chair').sort((x, y) => x.at - y.at);
+  const need = g('need').sort((x, y) => x.rank - y.rank || x.at - y.at), chair = g('chair').sort((x, y) => x.at - y.at), fin = g('fin').sort((x, y) => x.at - y.at);
   const wait = g('wait').sort((x, y) => (x.a.time ?? 0) - (y.a.time ?? 0)), done = g('done').sort((x, y) => (!!x.lost - !!y.lost) || x.at - y.at), off = g('off');
-  return { T, now, items, act, need, chair, wait, done, off, cx: items.filter(i => i.a.cancelled), all: [...need, ...chair, ...wait, ...done, ...off] };
+  return { T, now, items, act, need, chair, fin, wait, done, off, cx: items.filter(i => i.a.cancelled), all: [...need, ...chair, ...fin, ...wait, ...done, ...off] };
 }
-const tdPick = m => m.all.find(r => r.key === S.tSel) || m.need[0] || m.chair[0] || m.wait[0] || m.done[0] || m.off[0] || null;
+const tdPick = m => m.all.find(r => r.key === S.tSel) || m.need[0] || m.chair[0] || m.fin[0] || m.wait[0] || m.done[0] || m.off[0] || null;
 // The one primary button for the visit (first match wins). After discharge there is no primary, only "Tx report".
 function tdPrimary(r){
   const { i, a, v, key } = r, k = esc(key);
@@ -6000,7 +6360,10 @@ function tdLead(r){
   const { i, a, v, key } = r, P = (tone, h) => `<p class="lead${tone ? ' ' + tone : ''}">${h}</p>`;
   if (!a.active) return P('', `Not coming: ${esc(a.hold ? 'Hold' : a.status || 'not active')}`);
   if (v?.out) return P('', `Discharged ${fmtT(v.out.at)} ${tdRescue(v)}`);
-  if (v?.start == null) return P('', a.time == null ? 'Not roomed yet.' : i.adminKit ? `Dose recorded, but no room time. Booked ${fmtT(a.time)}.` : `Not roomed yet. ${tdLive({ what: 'Expected', at: a.time, kind: 'arr' })}`);
+  if (v?.start == null){ const sb = baySuggest().get(key), sg = sb ? ` Suggested bay: <b>${esc(sb.bay)}</b>${sb.usual ? ' (their usual)' : ''}.` : '';
+    return P(v?.late ? 'late' : '', a.time == null ? 'Not roomed yet.' + sg : i.adminKit ? `Dose recorded, but no room time. Booked ${fmtT(a.time)}.`
+      : v?.late ? `Running late${v.late.eta != null ? `, expected ${fmtT(v.late.eta)}` : ''}. Marked by ${esc(v.late.by || 'staff')} at ${fmtT(v.late.at)}${v.late.sent ? '; the provider was told in Teams' : ''}. <button class="linkbtn" data-act="lateUndo" data-k="${esc(key)}">Undo</button>${sg}`
+      : `Not roomed yet. ${tdLive({ what: 'Expected', at: a.time, kind: 'arr' })}${sg}`); }
   const mid = vitGet(key, 'mid'), fin = vitGet(key, 'fin'), d40 = obsAt(v) == null ? Infinity : v40At(v) - nowMin(), fd = finalDue(v), rx = tdRescue(v);
   if (r.lost) return P('', `Not discharged in the tracker.${obsAt(v) != null ? ` Final vitals were due ${fmtT(disAt(obsAt(v)))}.` : ''} ${rx}`);
   if (!mid && d40 <= TD_SOON && !fd) return P(d40 < 0 ? 'late' : 'soon', `${tdLive(tdM40(v))} ${rx}`);
@@ -6027,7 +6390,10 @@ function tdAlerts(i){
   const a = i.a, p = i.p, m = esc(a.mrn), T = todaySerial(), L = [];
   const add = (kind, tone, html, btns = '') => { if (kind && hidden(tdId(a, kind))) return; L.push(`<div class="alert${tone === 'warn' ? ' warn' : ''}"><p>${html}</p><span class="abtns">${btns}${kind ? snzBtns(tdId(a, kind)) : ''}</span></div>`); };
   { const lk = leftKit(i); if (lk) add(null, 'bad', `<b>Leftover not disposed.</b> ${esc(lk.admin)} mg was administered from a ${esc(lk.recv)} mg kit. Dispose of the remaining ${sprayersText(lk.remaining)} and record it. This is a compliance record.`, `<button class="btn sm" data-act="dispose" data-id="${esc(lk.id)}">Dispose…</button>`); }   // can't be dismissed: it clears when the disposal is recorded
-  if (i.needsProto) add('proto', 'bad', `<b>New protocol and consent needed.</b> The protocol ${p?.protoExp ? (p.protoExp < T ? 'expired ' : 'expires ') + fmtD(p.protoExp) : 'has no date'}.`, `<button class="btn sm" data-act="consent" data-m="${m}">Print consent</button><button class="btn sm ghost" data-act="protoRenew" data-m="${m}">Renewed…</button>`);
+  { const v = visitGet(a.key); if (v?.start != null && !v.out && bayTbdOpen(v)) add(null, nowMin() >= v.start + BAY_TBD_SOON ? 'bad' : 'warn', `<b>Bay not assigned yet.</b> Set it by ${fmtT(v.start + BAY_TBD_MIN)} so the provider knows which room.`, `<button class="btn sm" data-act="baySet" data-k="${esc(a.key)}">Set bay…</button>`); }
+  { const f = p && doseFlag(a.mrn); if (f) add(null, 'bad', `<b>Dose below protocol twice in a row.</b> ${esc(doseText(f))}. Update the Protocol mg to ${esc(f.to)}, or keep the current dose.`, `<button class="btn sm" data-act="doseFix" data-m="${m}">Update dose…</button>`); }   // not dismissable: Keep current dose is the way to quiet it
+  const dc = p && doseChgOpen(a.mrn);
+  if (i.needsProto) add('proto', 'bad', `<b>New protocol and consent needed.</b> ${dc ? `The dose changed${dc.from ? ' from ' + esc(dc.from) : ''} to ${esc(dc.to)} mg on ${fmtD(fromIso(dc.at))}.` : `The protocol ${p?.protoExp ? (p.protoExp < T ? 'expired ' : 'expires ') + fmtD(p.protoExp) : 'has no date'}.`}`, `<button class="btn sm" data-act="consent" data-m="${m}">Print consent</button><button class="btn sm ghost" data-act="protoRenew" data-m="${m}">Renewed…</button>`);
   if (i.needsMadrs) add('madrs', 'bad', `<b>MADRS needed.</b> The auth ${p.authExp < T ? 'expired' : 'expires'} ${fmtD(p.authExp)}.`, `<button class="btn sm" data-act="madrsDo" data-m="${m}">Collected…</button>`);
   if (i.inf.mg === 56 && !a.isStart && !i.adminKit) add('dose', 'warn', '<b>56 mg.</b> Verify the dose before you give it.');
   const adj = S.A.find(x => x.mrn === a.mrn && x.active && x.key !== a.key && Math.abs(x.date - a.date) === 1);
@@ -6054,7 +6420,7 @@ function tdBooked(i){
 function tdFacts(r){
   const { i, a, v } = r, p = i.p, T = todaySerial(), prov = a.rendering || p?.provider || '';
   const clin = `${prov ? `<span class="pdot" style="background:${provColor(prov)}" aria-hidden="true"></span>${esc(prov)}` : 'Not set'}${p ? ' · ' + (p.coverage ? esc(p.coverage) : tag('warn', 'MD/NP not set')) : ''}`;
-  const proto = !p ? 'Not on the tracker' : i.needsProto ? tag('bad', p.protoExp ? (p.protoExp < T ? 'Expired ' : 'Expires ') + fmtD(p.protoExp) : 'No protocol date') : `Protocol through ${fmtD(p.protoExp)}`;
+  const proto = !p ? 'Not on the tracker' : i.needsProto ? tag('bad', doseChgOpen(a.mrn) ? `Dose changed to ${doseChgOpen(a.mrn).to} mg` : p.protoExp ? (p.protoExp < T ? 'Expired ' : 'Expires ') + fmtD(p.protoExp) : 'No protocol date') : `Protocol through ${fmtD(p.protoExp)}`;
   const madrs = !p ? '' : i.needsMadrs ? `${tag('bad', 'MADRS due')} auth ${p.authExp < T ? 'expired' : 'expires'} ${fmtD(p.authExp)}` : `${p.authExp ? 'Auth through ' + fmtD(p.authExp) : 'No auth date'}${p.lastMadrs ? ' · last MADRS ' + fmtD(p.lastMadrs) : ''}`;
   const ben = benHTML(a.mrn);
   const cov = `${p?.insurance ? esc(p.insurance) : ''}${p?.insurance && ben ? ' · ' : ''}${ben || (p?.insurance ? '' : '<span class="muted">No Sohar check on file</span>')}`;
@@ -6077,15 +6443,16 @@ function tdDetail(r){
   const pri = tdPrimary(r);
   const facts = [esc(tdType(a)), `${i.inf.mg ?? '?'} mg`, `<button class="btn inline" data-act="copyMrn" data-m="${mrn}" title="Copy the MRN">MRN ${mrn}</button>`,
     a.time != null ? `Booked ${fmtT(a.time)}` : 'No time booked', a.moved ? `moved from ${fmtT(a.origTime)} with ${esc(a.origRendering || 'no clinician')}` : ''].filter(Boolean).join(' · ');
-  const tools = `<button class="btn ghost mute sm" data-act="patient" data-m="${mrn}">Details</button>${a.active ? `<button class="btn ghost mute sm" data-act="vEdit" data-k="${k}" title="Move to another clinician or time; fix room, bay or discharge">Edit visit</button>` : ''}${a.active && !i.adminKit && !roomed && !v?.out ? `<button class="btn ghost mute sm" data-act="apptCancel" data-k="${k}" title="Take this visit off today's list">Patient cancelled</button>` : ''}${a.active && roomed && !v?.out ? `<button class="btn ghost mute sm" data-act="prnOpen" data-k="${k}" title="Retake vitals (time stamped) or record a PRN such as Zofran">Recheck vitals / PRN</button>` : ''}${a.active && roomed && !v?.out && typeof onVitalsSaved === 'function' ? `<button class="btn ghost mute sm" data-act="nfySend" data-k="${k}" title="Post the latest vitals to the provider’s Teams group chat now">Send to provider chat</button>` : ''}${a.active && !v?.out && vitGet(key, 'init') && pri.act !== 'vOut' ? `<button class="btn ghost mute sm" data-act="vOut" data-k="${k}" title="Start the Tx report now; it saves as you type">Draft Tx report</button>` : ''}<button class="btn ghost mute sm" data-act="noteAdd" data-k="${k}">Add note</button>`;
-  const flow = !a.active ? '' : v?.out
-    ? `<details class="tfold" data-open="tl:${k}"${tdOpen('tl:' + key, false) ? ' open' : ''}><summary>Timeline</summary>${v.start != null ? trackHTML(key, v) : ''}${stepsHTML(i, v, pri.act)}</details>`
+  const tools = `<button class="btn ghost mute sm" data-act="patient" data-m="${mrn}">Details</button>${a.active ? `<button class="btn ghost mute sm" data-act="vEdit" data-k="${k}" title="Move to another clinician or time; fix room, bay or discharge">Edit visit</button>` : ''}${tdLateOk(i, v, nowMin()) && !v?.late ? `<button class="btn ghost mute sm" data-act="apptLate" data-k="${k}" title="Not here ${LATE_AFTER} min after the appointment: mark late and tell the provider">Patient late…</button>` : ''}${a.active && !i.adminKit && !roomed && !v?.out ? `<button class="btn ghost mute sm" data-act="apptCancel" data-k="${k}" title="Take this visit off today's list and tell the provider why">Patient cancelled…</button>` : ''}${a.active && !i.adminKit && roomed && !v?.out ? `<button class="btn ghost mute sm" data-act="apptCancel" data-k="${k}" data-np="1" title="Roomed, but the treatment won't go ahead today: tell the provider why">Not proceeding…</button>` : ''}${a.active && roomed && !v?.out ? `<button class="btn ghost mute sm" data-act="prnOpen" data-k="${k}" title="Retake vitals (time stamped) or record a PRN such as Zofran">Recheck vitals / PRN</button>` : ''}${a.active && roomed && !v?.out && typeof onVitalsSaved === 'function' ? `<button class="btn ghost mute sm" data-act="nfySend" data-k="${k}" title="Post the latest vitals to the provider’s Teams group chat now">Send to provider chat</button>` : ''}${a.active && !v?.out && vitGet(key, 'init') && pri.act !== 'vOut' ? `<button class="btn ghost mute sm" data-act="vOut" data-k="${k}" title="Start the Tx report now; it saves as you type">Draft Tx report</button>` : ''}<button class="btn ghost mute sm" data-act="noteAdd" data-k="${k}">Add note</button>`;
+  const tl = `${v?.start != null ? trackHTML(key, v) : ''}${stepsHTML(i, v, pri.act)}`;
+  const flow = !a.active ? '' : v?.out && r.grp === 'fin' ? tl   // discharged but not finished: the timeline stays open until every step is done
+    : v?.out ? `<details class="tfold" data-open="tl:${k}"${tdOpen('tl:' + key, false) ? ' open' : ''}><summary>Timeline</summary>${tl}</details>`
     : `${roomed ? trackHTML(key, v) : ''}${stepsHTML(i, v, pri.act)}`;
-  const left = `${tdLead(r)}${tdAlerts(i)}${pri.html ? `<div class="tact">${pri.html}</div>` : ''}${flow}`;   // the one next step sits above the timeline so it stays in view
+  const left = `${tdLead(r)}${tdAlerts(i)}${pri.html || tdMedInfo(i) ? `<div class="tact">${tdMedInfo(i)}${pri.html}</div>` : ''}${a.active ? lumaHTML(i) : ''}${flow}`;   // the one next step sits above the timeline so it stays in view
   const right = a.active && roomed && !v.out && finalDue(v) ? tdLeave(r, pri)
     : `<h3>This visit</h3>${tdFacts(r)}${a.active ? actionBullets(i) + `<div class="tsec">${checklistHTML(i)}</div>` : ''}<div class="tsec"><h3>Notes</h3>${notesHTML(a)}</div>`;
   return `<section class="card tdet" aria-label="Selected visit">
-    <div class="dhead"><div><div class="code">${esc(nm(a.mrn))}${v?.bay ? `<span>Bay ${esc(v.bay)}</span>` : ''}</div><div class="dfacts">${facts}</div></div><div class="dtools noprint">${tools}</div></div>
+    <div class="dhead"><div><div class="code"><button class="linkbtn tdname" data-act="patient" data-m="${mrn}" title="Open the patient view">${esc(nm(a.mrn))}</button>${v?.bay ? `<span>Bay ${esc(v.bay)}</span>` : bayTbdOpen(v) ? `<span>Bay TBD</span>` : ''}</div><div class="dfacts">${facts}</div></div><div class="dtools noprint">${tools}</div></div>
     ${pageCols('detail', `<div class="tmainc">${left}</div>`, `<div class="tside">${right}</div>`)}</section>`;
 }
 function tdQueue(m, sel){
@@ -6094,7 +6461,7 @@ function tdQueue(m, sel){
   const fold = (id, h, L, def, more = '') => `<details class="qg qfold" data-open="${id}"${tdOpenAttr(id, def)}><summary><h2>${h}</h2>${more}</summary>${L.map(row).join('')}</details>`;
   const onN = m.need.length + m.chair.length;
   return `<div class="tq">
-    <div class="qstrip">${grp(`Needs you now · ${m.need.length}`, m.need, 'Nothing due right now')}${grp(`In chair · ${m.chair.length}`, m.chair, 'No one else in the bays')}</div>
+    <div class="qstrip">${grp(`Needs you now · ${m.need.length}`, m.need, 'Nothing needs you right now')}${grp(`In chair · ${m.chair.length}`, m.chair, 'No one else in the bays')}${m.fin.length ? grp(`To finish · ${m.fin.length}`, m.fin, '') : ''}</div>
     <div class="qrest">
     ${m.wait.length ? fold('td:nr', `Not roomed yet · ${m.wait.length}`, m.wait, window.innerWidth >= 1180 || !onN || sel?.grp === 'wait') : grp('Not roomed yet · 0', [], 'Everyone has been roomed')}
     ${m.done.length ? fold('td:done', `Done today · ${m.done.length}`, m.done, sel?.grp === 'done', `<span class="qmore">Show ${m.done.length} done</span>`) : ''}
@@ -6211,12 +6578,18 @@ const bayNo = b => { const s = String(b ?? '').trim().replace(/^bay\s*/i, '').to
 // isn't on the map still shows. Matching against the map uses bayNo.
 const bayLabel = b => bayNo(b) || String(b ?? '').trim().replace(/^bay\s*/i, '');
 function bayState(r){
-  const { v, key } = r, po = prnPend(v)[0];
-  if (po && r.rank !== 0) return { st: 'soon', s: `PRN ordered · ${po.med}` };
-  if (r.grp === 'chair') return { st: 'track', s: obsAt(v) == null ? `Roomed ${fmtT(v.start)}` : vitGet(key, 'mid') ? `Final vitals ${fmtT(disAt(obsAt(v)))}` : `Vitals ${fmtT(v40At(v))}` };
-  if (r.rank === 0) return { st: 'late', s: `Vitals overdue · ${fmtT(v40At(v))}` };
-  if (r.rank === 1) return { st: 'soon', s: `Vitals due ${fmtT(v40At(v))}` };
-  if (r.rank === 2) return { st: 'soon', s: techDue(r.i.adminKit) ? 'Tech to sign the dose' : r.i.adminKit ? 'No dose time' : 'Dose not administered' };
+  const { v, key } = r, po = prnPend(v)[0], tbd = !!v?.bayTbd && !String(v?.bay ?? '').trim();
+  // r.why is set by tdRow; rows built without it (older callers) map from the rank as before.
+  const w = r.why ?? (po && r.rank !== 0 ? 'prn' : r.grp === 'chair' ? '' : r.rank === 0 ? 'v40' : r.rank === 1 ? 'v40soon' : r.rank === 2 ? 'dose' : '');
+  if (r.grp === 'chair') return vitGet(key, 'fin') && finalDue(v) ? { st: 'ready', s: 'Ready to discharge' } : { st: 'track', s: tbd ? 'Bay TBD' : obsAt(v) == null ? `Roomed ${fmtT(v.start)}` : vitGet(key, 'mid') ? `Final vitals ${fmtT(disAt(obsAt(v)))}` : `Vitals ${fmtT(v40At(v))}` };
+  if (w === 'v40soon') return { st: 'soon', s: `Vitals due ${fmtT(v40At(v))}` };
+  if (w === 'bp') return { st: 'late', s: (typeof vitFlag === 'function' && vitFlag(v)?.text) || 'Vitals flag' };
+  if (w === 'v40') return { st: 'late', s: `Vitals overdue · ${fmtT(v40At(v))}` };
+  if (w === 'prn') return { st: 'soon', s: `PRN ordered · ${po?.med || ''}` };
+  if (w === 'ask') return { st: 'soon', s: 'PRN request waiting' };
+  if (w === 'left') return { st: 'soon', s: 'Dispose leftover' };
+  if (w === 'bay') return { st: 'late', s: 'Bay not assigned' };
+  if (w === 'sign' || w === 'dose') return { st: 'soon', s: techDue(r.i.adminKit) ? 'Tech to sign the dose' : r.i.adminKit ? 'No dose time' : 'Dose not administered' };
   return vitGet(key, 'fin') ? { st: 'ready', s: 'Ready to discharge' } : { st: 'soon', s: 'Final vitals due' };
 }
 // Provider view (prov = a canonical Rendering Provider): only that provider's patients are named. Anyone else's bay is "In use"
@@ -6392,8 +6765,8 @@ function openPvDose(key){
   S.pv = { key }; const b = bayLabel(visitGet(key)?.bay);
   openModal(`<h2>Confirm dose — ${esc(nm(it.a.mrn))}</h2><div class="muted small">${b ? `Bay ${esc(b)} · ` : ''}${it.inf.mg ?? '?'} mg · ${esc(PH_LABEL[it.inf.pharm] || '')}</div>
     <div class="form2"><div><label class="lbl" for="pvSn">Last 4 of the kit serial</label><input id="pvSn" class="fld mono" maxlength="4" autocomplete="off" spellcheck="false"></div>
-      <div><label class="lbl" for="pvAt">Time administered <span class="muted">(vitals timers start here)</span></label><input id="pvAt" class="fld" type="time" value="${hhmm(nowMin())}"></div></div>
-    <p class="small muted">This marks the kit administered on the Inventory, with you as supervising physician. The tech adds their name to finish it.</p>
+      <div><label class="lbl" for="pvAt">Time administered <span class="muted">(vitals timers start here)</span></label>${timeQuick('id="pvAt"', hhmm(nowMin()), it.a.time, 'Time administered')}</div></div>
+    <p class="small muted">This marks the kit administered on the Inventory, with you as on-site supervision. The tech adds their name to finish it.</p>
     <div id="pvMsg"></div>
     <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="pvSave">Confirm and log</button></div>`);
   setTimeout(() => $('#pvSn')?.focus(), 30);
@@ -7136,8 +7509,9 @@ function ptNeedsAll(){
   for (const p of curPatients()){
     const m = p.mrn;
     if (needsMadrs(p)) add(m, { k: 'madrs', tone: 'bad', tag: 'MADRS', t: 'MADRS due', d: `Auth ${p.authExp < T ? 'expired' : 'expires'} ${fmtD(p.authExp, 'full')} · last MADRS ${p.lastMadrs != null ? fmtD(p.lastMadrs, 'full') : 'none on file'}`, btn: ptBtn('madrsDo', m, 'MADRS collected…') });
-    if (needsProto(p)){ const bad = !p.protoExp || p.protoExp < T;
-      add(m, { k: 'proto', tone: bad ? 'bad' : 'warn', tag: 'Protocol', t: !p.protoExp ? 'No protocol date' : bad ? 'Protocol expired' : 'Protocol expires soon', d: `${!p.protoExp ? 'Protocol Exp Date is blank on the tracker' : (bad ? 'Expired ' : 'Expires ') + fmtD(p.protoExp, 'full')} · a new consent is signed at the next visit`, btn: ptBtn('protoRenew', m, 'Protocol renewed…') }); }
+    { const f = doseFlag(m); if (f) add(m, { k: 'dose', tone: 'bad', tag: 'Dose', t: 'Dose below protocol twice in a row', d: `${esc(doseText(f))} · suggested Protocol mg ${esc(f.to)}`, btn: ptBtn('doseFix', m, 'Update dose…') }); }
+    if (needsProto(p)){ const dc = doseChgOpen(m), bad = !p.protoExp || p.protoExp < T || !!dc;
+      add(m, { k: 'proto', tone: bad ? 'bad' : 'warn', tag: 'Protocol', t: dc ? 'Dose changed: new protocol needed' : !p.protoExp ? 'No protocol date' : bad ? 'Protocol expired' : 'Protocol expires soon', d: `${dc ? `Protocol mg changed${dc.from ? ' from ' + dc.from : ''} to ${dc.to} by ${esc(dc.by || 'staff')} ${fmtD(fromIso(dc.at), 'full')}` : !p.protoExp ? 'Protocol Exp Date is blank on the tracker' : (bad ? 'Expired ' : 'Expires ') + fmtD(p.protoExp, 'full')} · a new consent is signed at the next visit`, btn: ptBtn('protoRenew', m, 'Protocol renewed…') }); }
     const o = benOf(m);
     if (o && !benElig(o.soharstatus) && /^(active|pending)/i.test(p.status)) add(m, { k: 'sohar', tone: 'bad', tag: 'Sohar', t: 'Sohar: not eligible', d: `Sohar status: ${esc(benStatus(o))}. Check coverage before the next visit.`, btn: '' });
   }
@@ -7254,6 +7628,10 @@ function ptPageHTML(mrn){
     ['Booked through', thru ? fmtD(thru, 'full') : 'Nothing booked'],
     ['Schedule out', sd ? `Marked scheduled by ${esc(sd.by || '—')} ${fmtD(fromIso(sd.at))} <button class="linkbtn" data-act="taskUndo" data-m="${m}" data-k="sched">Undo</button>` : so ? tag('warn', 'Needs booking') : 'Booked far enough'],
   ]);
+  const ub = usualBays(mrn), prefF = factsDL([
+    ['Scheduling', p.prefs != null && String(p.prefs).trim() ? esc(String(p.prefs)) : '<span class="muted">None on the tracker</span>'],
+    ['Usual bay', ub.L[0] ? `Bay ${esc(ub.L[0].bay)} <span class="muted">(${ub.L[0].n} of ${ub.of} visit${ub.of > 1 ? 's' : ''} in the last 45 days${ub.L[1] ? `; then Bay ${esc(ub.L[1].bay)}` : ''})</span>` : '<span class="muted">No bays recorded yet</span>'],
+  ]);
   const kits = S.K.filter(k => k.mrn === mrn && k.pharm !== 'BESSE' && (k.openOrder || k.full || k.needsDisposal)).sort((a, b) => (a.openOrder - b.openOrder) || fifo(a, b));
   const meds = p.pharm === 'BESSE' ? `<div class="small">Besse patient. Kits come from shared Besse stock (${S.K.filter(k => k.pharm === 'BESSE' && k.available).length} available).</div>`
     : `${kits.length ? `<ul class="ptkits">${kits.map(k => `<li>${k.openOrder ? `${tag('info', `On order since ${fmtD(k.ordered)}`)} <span class="small muted">row ${k.r + 3}</span>` : `${k.needsDisposal ? tag('bad', 'Expired') : tag('ok', 'On hand')} <span class="small">${kitLine(k)}</span>`}</li>`).join('')}</ul>` : '<div class="muted small">No kits on hand or on order.</div>'}${medChip(mrn) ? `<div class="ptmc">${medChip(mrn)}</div>` : ''}`;
@@ -7261,7 +7639,7 @@ function ptPageHTML(mrn){
   return `<section class="ptp noprint${S.ptPick ? '' : ' n-hide'}">${head}${needs}
     ${pageCols('two', `<div class="card"><h3>Coverage</h3>${cov}</div>`, `<div class="card"><h3>Paperwork</h3>${paper}</div>`)}
     ${eligHTML(mrn)}
-    ${pageCols('two', `<div class="card"><h3>Next visits</h3>${ptUpHTML(up)}${nextF}</div>`, `<div class="card"><h3>Meds</h3>${meds}</div>`)}
+    ${pageCols('two', `<div class="card"><h3>Next visits</h3>${ptUpHTML(up)}${nextF}<h3 style="margin-top:12px">Preferences</h3>${prefF}</div>`, `<div class="card"><h3>Meds</h3>${meds}</div>`)}
     <div class="card"><h3>Notes</h3><div class="small muted">Shared with every Today card for this patient.</div>${notesHTML({ mrn, key: 'pt|' + mrn })}</div>
     <div class="card"><h3>Visit history</h3>${ptHistoryHTML(mrn)}</div>
     <details class="card ptfields" data-open="${esc(fid)}" ${S.open?.[fid] ? 'open' : ''}><summary><h3>All tracker fields</h3><span class="muted small">Master Patient Tracker row ${p.r + 3}</span></summary>${ptFieldsHTML(p)}
@@ -8598,7 +8976,7 @@ function settingsHTML(){
   const you = `<section class="card set-you"><h3>You</h3><p class="small muted set-intro">Only yours, and only in this workbook. ${live ? `Saved on this computer and backed up in this workbook (hidden “${esc(PROF_SHEET)}” sheet), so you only enter them once.` : 'Saved on this computer only.'}</p>
     <div class="set-grid">
       ${who}
-      ${f('sSup', 'Supervising physician (default)', { list: 'dlSup2', wide: true })}
+      ${f('sSup', 'On-Site Supervision (default)', { list: 'dlSup2', wide: true })}
       <details class="set-f wide set-sig"${sigOpen ? ' open' : ''}><summary>Add a signature <span class="muted">(only if Outlook doesn’t add yours)</span></summary>
         <p class="set-hint">Emails from the tracker end with “Thank you,” and no signature, because Outlook adds yours when it’s set up there (Outlook › Settings › Signatures, then turn on adding it to new messages). If yours doesn’t show up, add it here.</p>
         ${f('sSig', 'Signature (goes after “Thank you,”)', { rows: 4, wide: true, ph: 'Your name\nTitle\nPhone' })}
@@ -8629,7 +9007,7 @@ function settingsHTML(){
     <div class="set-grid">
       ${cf('sClinic', 'Clinic code')}
       ${cf('sLoc', 'Location name (audit sheet)', { ph: 'For example Castro' })}
-      ${cf('sPm', 'Practice manager', { list: 'dlPm2', wide: true })}
+      ${cf('sPm', 'Practice Manager (default Witness #2 for disposals)', { list: 'dlPm2', wide: true })}
     </div>
   </section>`;
   // Workbook settings: admin only (PIN or the admin code). Unlocked: the fields (saved for everyone) and Teams notifications. Locked:
@@ -8670,7 +9048,7 @@ function settingsHTML(){
       ${f('sEmDia', 'Emergency: diastolic at or above', { num: true })}
       <div class="set-hint wide">A reading past any of these alerts the provider in ESK Bays. A BP at or above the emergency limits sets off the emergency alarm for the provider and every PCT screen. Shared: one set for everyone. Set them with the medical director.</div>
     </div>
-  </section>${nfyCardHTML()}${eligCardHTML()}`
+  </section>${nfyCardHTML()}${eligCardHTML()}${lumaCardHTML()}`
     : `<section class="card set-adminwb"><h3>Workbook settings</h3><p class="small muted set-intro">Order emails, MADRS reminders, timing, vitals ranges and Teams notifications are set by the practice lead or an admin, for everyone in this workbook. Unlock <b>Admin</b> to change them.</p>
     ${openFields.length ? `<h2 class="set-sec">Not set yet</h2><p class="set-hint">The first person to save one of these sets it for everyone in this workbook.</p><div class="set-grid">${openFields.map(id => ({
       sGEmail: () => f('sGEmail', 'Genoa order email', { ph: 'pharmacy or team address' }), sCc: () => f('sCc', 'Always cc on order &amp; follow-up emails', { wide: true, ph: 'name@mymhs.com; name2@mymhs.com' }),
@@ -8775,6 +9153,19 @@ function nfyCardHTML(){
     <h4 class="set-sub">Test</h4><div class="row"><select id="nfyTestP" class="fld" aria-label="Provider to test">${testable.map(r => `<option>${esc(r.provider)}</option>`).join('') || '<option value="">Save a provider with a group chat link first</option>'}</select><button class="btn" data-act="nfyTest" ${hookOk ? '' : 'disabled title="Save the flow URL first"'}>Send test</button></div>
     <p class="small muted">Posts a “Test from ESK Tracker” card (sample BP 142/87, flagged HIGH) to that provider’s chat, with their @mention when that’s on. Check that it arrives from Workflows with no footer and the name highlighted.</p>
     <p class="small muted">Initial vitals go when that box is on; later vitals go when BP is over 140/90 or SpO2 under 92%; BP at or above 180/120 always goes, as an emergency (limits set in notify.js).</p></section>`;
+}
+// Settings › Luma check-in: the flow URL is a tblNotifyConfig row (LumaCheckinUrl), saved like the eligibility feed's.
+function lumaCardHTML(){
+  const head = '<section class="card set-elig"><h3>Luma check-in</h3><p class="small muted set-intro">Saved on the workbook’s Settings sheet, for everyone.</p>';
+  const last = S.lumaDoc?.pulledAt ? `<p class="small muted">Last updated ${new Date(S.lumaDoc.pulledAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · ${lumaAsOf()} · ${S.lumaDoc.rows.length} visit${S.lumaDoc.rows.length === 1 ? '' : 's'} today.</p>` : '';
+  const pull = `<div class="row"><button class="btn" data-act="lumaPull">Update Luma check-in</button></div>${S.lumaErr ? `<div class="msg warn small">${esc(S.lumaErr)}</div>` : ''}`;
+  if (!S.store?.live) return head + '<p class="small muted">Demo: Update Luma check-in loads made-up check-ins for today’s visits.</p>' + pull + last + '</section>';
+  if (S.nfyErr) return head + '<div class="msg bad">Couldn’t read the Settings sheet. Use Try again under Teams notifications.</div></section>';
+  if (!S.nfy) return head + '<p class="small muted">Reading the Settings sheet…</p></section>';
+  if (S.nfy.missing.includes('tblNotifyConfig')) return head + '<p class="small">The URL is saved in the same Settings sheet table as the Teams flow URL. Set up Teams notifications first.</p></section>';
+  const u = String(S.nfy.config[LUMA_URL_KEY] || '').trim(), ok = !!u && nfyFlowOk(u);
+  return head + `<div class="set-f wide"><label class="lbl" for="lumaUrl">Luma check-in URL <span class="muted">(${ok ? 'saved, not shown' : u ? 'what’s saved isn’t a flow URL' : 'not set'})</span></label><div class="row"><input id="lumaUrl" class="fld grow" type="password" placeholder="${ok ? '•••• saved. Paste a new one to replace it' : 'https://…powerplatform.com/…'}" autocomplete="off" spellcheck="false"><button class="btn" data-act="lumaUrlSave">Save</button></div></div>
+    <p class="small muted">The HTTP URL from the ESK Luma Check-in feed flow’s trigger. While there are visits today, the tracker asks it every ${LUMA_EVERY_MS / 60000} minutes for today’s Luma checklists and shows each patient’s check-in on Today.</p>${pull}${last}</section>`;
 }
 // Settings › Eligibility feed: the flow URL is a tblNotifyConfig row (EligibilityFeedUrl), saved and checked like WebhookUrl.
 function eligCardHTML(){
@@ -8982,6 +9373,78 @@ document.addEventListener('change', async e => {
   catch (e2){ console.error(e2); toast('bad', 'Couldn’t read that file.'); }
 });
 document.addEventListener('keydown', e => { if (e.target.id === 'pkName' && e.key === 'Enter'){ e.preventDefault(); registerUser(e.target.value); } });
+// ---------- quick entry: pure (tests/quick-entry.test.js runs this block in Node) ----------
+// Times are typed as hour, then minutes (the hour moves on by itself, or Space / Enter / Tab / ":"). AM or PM is whichever lands
+// nearer the reference time (the appointment, else now); typing a or p, or clicking the AM/PM button, sets it by hand.
+const ADM_FAR_MIN = 20;   // Administer: a time further than this from the appointment needs a confirm
+function hm12(m){ return m == null ? { h: '', mm: '', pm: null } : { h: String(((Math.floor(m / 60) + 11) % 12) + 1), mm: String(m % 60).padStart(2, '0'), pm: m >= 720 }; }
+function qtResolve(h, mm, ref, pm){
+  if (!/^\d{1,2}$/.test(String(h)) || !/^\d{1,2}$/.test(String(mm))) return null;
+  h = +h; mm = +mm; if (mm > 59 || h > 23) return null;
+  if (h === 0 || h > 12) return h * 60 + mm;   // typed as a 24-hour time
+  const am = (h % 12) * 60 + mm, p = am + 720;
+  if (pm === true) return p; if (pm === false) return am;
+  return Math.abs(p - ref) < Math.abs(am - ref) ? p : am;
+}
+// BP boxes: how many digits before the cursor moves on (systolic 100-399 needs 3, 40-99 needs 2; diastolic 100+ needs 3).
+const bpDigits = (d, sys) => sys ? (/^[123]/.test(d) ? 3 : 2) : (d[0] === '1' ? 3 : 2);
+function admFarText(at, appt){
+  if (at == null || appt == null || Math.abs(at - appt) <= ADM_FAR_MIN) return '';
+  const d = at - appt; return `${fmtT(at)} is ${Math.abs(d)} min ${d > 0 ? 'after' : 'before'} the ${fmtT(appt)} appointment. Check the time administered, and that the appointment time is right.`;
+}
+// ---------- end quick entry pure ----------
+const admFar = it => admFarText(fromHHMM(S.adm?.at), it?.a?.time ?? null);
+// The widgets keep the original input (hidden) with its id and data-* attributes, so the code that reads or listens to it is unchanged.
+function timeQuick(attrs, val, ref, label){
+  const m = fromHHMM(val), t = hm12(m);
+  return `<span class="qt" data-ref="${ref ?? ''}"><input class="fld qth" inputmode="numeric" maxlength="2" value="${t.h}" placeholder="h" aria-label="${esc(label)}: hour" autocomplete="off"><span class="qsep">:</span><input class="fld qtm" inputmode="numeric" maxlength="2" value="${t.mm}" placeholder="mm" aria-label="${esc(label)}: minutes" autocomplete="off"><button type="button" class="btn ghost sm qtap" tabindex="-1" data-pm="${t.pm == null ? '' : t.pm ? 1 : 0}" title="AM or PM: set from the appointment time. Click, or type a / p, to change it.">${t.pm == null ? 'AM/PM' : t.pm ? 'PM' : 'AM'}</button><input type="hidden" ${attrs} value="${esc(val || '')}"></span>`;
+}
+function bpQuick(attrs, val, label){
+  const [s = '', d = ''] = String(val || '').split('/').map(x => x.replace(/\D/g, ''));
+  return `<span class="qbp"><input class="fld qbs" inputmode="numeric" maxlength="3" value="${esc(s)}" placeholder="120" aria-label="${esc(label)}: systolic" autocomplete="off"><span class="qsep">/</span><input class="fld qbd" inputmode="numeric" maxlength="3" value="${esc(d)}" placeholder="80" aria-label="${esc(label)}: diastolic" autocomplete="off"><input type="hidden" ${attrs} value="${esc(val || '')}"></span>`;
+}
+// A hidden time set from code: show it in the hour / minutes boxes.
+function qtShow(hid){ const box = hid.closest('.qt'); if (!box) return; const t = hm12(fromHHMM(hid.value)), ap = box.querySelector('.qtap');
+  box.querySelector('.qth').value = t.h; box.querySelector('.qtm').value = t.mm; ap.dataset.pm = t.pm == null ? '' : t.pm ? '1' : '0'; ap.textContent = t.pm == null ? 'AM/PM' : t.pm ? 'PM' : 'AM'; }
+function qFocus(id){ const h = document.getElementById(id), box = h?.closest('.qt,.qbp'), f = box ? box.querySelector('.qth,.qbs') : h; if (f){ f.focus(); f.select?.(); } }
+const qFire = (el, ...ev) => ev.forEach(t => el.dispatchEvent(new Event(t, { bubbles: true })));
+// Hour + minutes -> the hidden HH:MM (only once both are complete). Returns true if the value changed.
+function qtSync(box){
+  const h = box.querySelector('.qth'), m = box.querySelector('.qtm'), ap = box.querySelector('.qtap'), hid = box.querySelector('input[type=hidden]');
+  let val;
+  if (!h.value && !m.value) val = '';
+  else { if (m.value.length === 1) m.value = '0' + m.value;
+    const ref = box.dataset.ref === '' ? nowMin() : +box.dataset.ref, t = qtResolve(h.value, m.value, ref, ap.dataset.man ? ap.dataset.pm === '1' : null);
+    if (t == null) return false; val = hhmm(t); ap.dataset.pm = t >= 720 ? '1' : '0'; ap.textContent = t >= 720 ? 'PM' : 'AM'; }
+  if (hid.value === val) return false; hid.value = val; qFire(hid, 'input', 'change'); return true;
+}
+function bpSync(box){ const s = box.querySelector('.qbs').value, d = box.querySelector('.qbd').value, hid = box.querySelector('input[type=hidden]'), v = s || d ? `${s}/${d}` : ''; if (hid.value !== v){ hid.value = v; qFire(hid, 'input'); } }
+// Move on as Tab would. after() may redraw the dialog (Administer does), so the next field is found again by position.
+function qNext(el, after){
+  const box = el.closest('#modal') || document, list = () => [...box.querySelectorAll('input:not([type=hidden]):not([disabled]):not([readonly]),select:not([disabled]),textarea:not([disabled]),button:not([disabled]):not([tabindex="-1"])')].filter(x => x.offsetParent !== null);
+  const i = list().indexOf(el); after?.(); const n = list()[i + 1]; if (n){ n.focus(); n.select?.(); }
+}
+const Q_DIG = '.qth,.qtm,.qbs,.qbd', Q_SPACE = Q_DIG + ',input[inputmode="numeric"],input[type="number"]';
+document.addEventListener('input', e => { const el = e.target; if (!(el instanceof HTMLInputElement) || !el.matches(Q_DIG)) return;
+  const d = el.value.replace(/\D/g, ''); if (d !== el.value) el.value = d;   // digits only: no spaces, no stray characters
+  if (el.matches('.qth')){ const box = el.closest('.qt'), m = box.querySelector('.qtm');
+    if (d.length === 2 && d[0] === '1' && +d[1] > 2){ el.value = '1'; m.value = d[1]; m.focus(); m.setSelectionRange(1, 1); return; }   // "130" = 1:30
+    if (d.length >= 2 || (d.length === 1 && +d >= 2)) qNext(el, () => qtSync(box));
+    return; }
+  if (el.matches('.qtm')){ if (d.length >= 2) qNext(el, () => qtSync(el.closest('.qt'))); return; }
+  bpSync(el.closest('.qbp'));
+  if (d.length >= bpDigits(d, el.matches('.qbs'))) qNext(el);
+}, true);
+document.addEventListener('change', e => { const el = e.target; if (el instanceof HTMLInputElement && el.matches('.qth,.qtm')) qtSync(el.closest('.qt')); }, true);
+document.addEventListener('keydown', e => { const el = e.target; if (!(el instanceof HTMLInputElement) || !el.matches(Q_SPACE)) return;
+  if (el.matches('.qth,.qtm') && /^[ap]$/i.test(e.key)){ e.preventDefault(); const box = el.closest('.qt'), ap = box.querySelector('.qtap'), pm = /p/i.test(e.key);
+    ap.dataset.man = '1'; ap.dataset.pm = pm ? '1' : '0'; ap.textContent = pm ? 'PM' : 'AM'; qtSync(box); return; }
+  const go = e.key === ' ' || (e.key === 'Enter' && el.matches(Q_DIG)) || (e.key === '/' && el.matches('.qbs')) || (e.key === ':' && el.matches('.qth'));
+  if (!go) return; e.preventDefault();   // Space never types a space here: it moves on, like Tab
+  const box = el.closest('.qt'); qNext(el, box ? () => qtSync(box) : null);
+});
+document.addEventListener('click', e => { const ap = e.target.closest?.('.qtap'); if (!ap) return; e.preventDefault();
+  const pm = ap.dataset.pm !== '1'; ap.dataset.man = '1'; ap.dataset.pm = pm ? '1' : '0'; ap.textContent = pm ? 'PM' : 'AM'; qtSync(ap.closest('.qt')); });
 // Another window on this workbook (the full-screen view, or the pane behind it) picked or switched: follow it.
 window.addEventListener('storage', e => { if (!WB_KEY || WB_KEY === 'demo' || e.key !== wbStoreKey() || PROV_VIEW) return; const was = CFG.profKey || ''; CFG = loadCfg(); applySharedCfg(); applyProfiles(); if ((CFG.profKey || '') !== was && S.loaded) render(); });
 // Capture phase, so it runs before the ACT delegate: mark a Save click (see setAfterSave), forget the way back when the
@@ -9005,7 +9468,14 @@ const ACT = {
   upBen: () => $('#benFile').click(),
   benApply: () => benApply(),
   apptReplace: () => apptReplace(),
-  apptCancel: el => setCancelled(el.dataset.k, true),
+  apptCancel: el => openCancelWhy(el.dataset.k, !!el.dataset.np), cxSave: () => cxSave(),
+  apptLate: el => openLate(el.dataset.k), lateSave: el => lateSave(el.dataset.k), lateUndo: async el => { await visitSet(el.dataset.k, { late: null }); render(); },
+  baySet: el => openBaySet(el.dataset.k), baySetSave: el => baySetSave(el.dataset.k),
+  bayUse: el => { const b = $('#vsB') || $('#bsB'); if (b) b.value = el.dataset.v; const t = $('#vsTbd'); if (t) t.checked = false; },
+  ckTick: el => lumaTick(el.dataset.k, el.dataset.n, true), ckUndo: el => lumaTick(el.dataset.k, el.dataset.n, false),
+  lumaPull: () => lumaPull(false),
+  lumaUrlSave: () => { const u = String($('#lumaUrl')?.value || '').trim(); if (!u || !nfyFlowOk(u)) return toast('warn', 'Paste the HTTP URL from the Luma check-in flow’s trigger (it contains powerplatform.com).'); return nfyWrite('Saving…', () => nfyCall('setNotifyConfig', LUMA_URL_KEY, u), 'Luma check-in URL saved.'); },
+  copyTxt: async el => { const ok = await copyText(el.dataset.v); toast(ok ? 'ok' : 'bad', ok ? `${esc(el.dataset.l || 'Text')} copied. Paste it into NextGen.` : 'Couldn’t copy it.'); },
   apptUncancel: el => setCancelled(el.dataset.k, false),
   freshHide: () => { S.freshHidden = isoOf(todaySerial()); render(); },
   settings: openSettings,
@@ -9023,6 +9493,7 @@ const ACT = {
   full: () => openFull(),
   popOut: () => openFull(true),
   exitFull: () => { if (S.store.close) S.store.close(); },
+  admFarOk: () => { S.adm.farOk = S.adm.at; renderAdmin(); },
   admKit: el => { S.adm.kitId = el.dataset.id; renderAdmin(); },
   admSave: adminSave,
   patient: el => openPatient(el.dataset.m),
@@ -9045,11 +9516,13 @@ const ACT = {
   taskDoX: el => taskSet(el.dataset.m, 'sched', true),
   docTog: el => docToggle(el.dataset.k, el.dataset.t),
   vStart: el => openStart(el.dataset.k),
-  vStartSave: async el => { const m = fromHHMM($('#vsT')?.value); if (m == null) return toast('warn', 'Enter the room time.'); const key = el.dataset.k; const bay = ($('#vsB')?.value || '').trim();
+  vStartSave: async el => { const m = fromHHMM($('#vsT')?.value); if (m == null) return toast('warn', 'Enter the room time.'); const key = el.dataset.k; const bay = ($('#vsB')?.value || '').trim(), tbd = !bay && !!$('#vsTbd')?.checked;
+    if (!bay && !tbd) return toast('warn', 'Enter the bay number, or tick TBD if it isn’t known yet.');
+    const bt = tbd ? { bayTbd: true } : visitGet(key)?.bayTbd ? { bayTbd: null } : {};
     const bp = ($('#vtBp')?.value || '').trim(), hr = ($('#vtHr')?.value || '').trim(), o2 = ($('#vtO2')?.value || '').trim(); const vit = { ...(visitGet(key)?.vit || {}) };
     if (bp || hr || o2) vit.init = { bp, hr, o2, at: m, by: CFG.me || '' };
     const rescue = S.prn?.key === key ? prnClean() : null; if (S.prn?.key === key && !rescue) return;
-    closeModal(); await visitSet(key, rescue ? { start: m, bay, vit, rescue } : { start: m, bay, vit }); S.prn = null; render(); if (rescue) await prnSyncKit(key); },
+    closeModal(); await visitSet(key, rescue ? { start: m, bay, vit, rescue, ...bt } : { start: m, bay, vit, ...bt }); S.prn = null; render(); if (rescue) await prnSyncKit(key); },
   prnAdd: el => { if (!S.prn) return; S.prn.msg = ''; S.prn.list.push({ med: el.dataset.m, dose: '', time: hhmm(nowMin()), reason: '' }); prnDraw(); const ins = document.querySelectorAll('#prnBox [data-prn$="|' + (el.dataset.m ? 'dose' : 'med') + '"]'); ins[ins.length - 1]?.focus(); },
   prnDel: el => { if (!S.prn) return; S.prn.msg = ''; S.prn.list.splice(+el.dataset.i, 1); prnDraw(); },
   rkAdd: () => { if (!S.prn) return; S.prn.msg = ''; S.prn.rk.push({ bp: '', hr: '', o2: '', at: hhmm(nowMin()), why: '', by: CFG.me || '' }); prnDraw(); const ins = document.querySelectorAll('#rkBox [data-rk$="|bp"]'); ins[ins.length - 1]?.focus(); },
@@ -9075,7 +9548,9 @@ const ACT = {
   coSave: async () => { clearTimeout(S._coT); await coPersist(false); const el = $('#coSaved'); if (el) el.textContent = 'Draft saved ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); toast('ok', 'Draft saved — not checked out.'); },
   coClose: async () => { clearTimeout(S._coT); if (S.co && S.coKey) await coPersist(false, true); closeModal(); render(); },
   coCopy: async () => { const t = $('#coText')?.value || ''; toast((await copyText(t)) ? 'ok' : 'bad', 'Note copied — paste it into the NextGen treatment report.'); },
-  coDone: async () => { const t = $('#coText')?.value || ''; const ok = await copyText(t); await coPersist(true); closeModal(); toast(ok ? 'ok' : 'bad', ok ? 'Discharged. Note copied — paste it into NextGen, then tick “Tx report”.' : 'Discharged, but copying was blocked — reopen and copy the note.'); },
+  coDone: async () => { const ci = todayModel(todaySerial()).find(x => x.a.key === S.coKey), cs = ci && lumaFor(ci);
+    if (cs && !cs.complete) return toast('warn', `Finish the Luma check-in items first: ${esc(lumaOpenText(cs))}. Tick each one above.`);
+    const t = $('#coText')?.value || ''; const ok = await copyText(t); await coPersist(true); closeModal(); toast(ok ? 'ok' : 'bad', ok ? 'Discharged. Note copied — paste it into NextGen, then tick “Tx report”.' : 'Discharged, but copying was blocked — reopen and copy the note.'); },
   noteAdd: el => { S.noteFor = el.dataset.k; render(); setTimeout(() => $('#noteIn')?.focus(), 20); },
   todoAdd: el => { S.todoFor = el.dataset.k; render(); setTimeout(() => $('#todoIn')?.focus(), 20); },
   todoTog: el => todoEdit(el.dataset.k, L => { const x = L[+el.dataset.i]; if (x) x.done = x.done ? null : { by: CFG.me || '', at: new Date().toISOString() }; }),
@@ -9104,6 +9579,7 @@ const ACT = {
   snzShow: () => { S.showSnz = !S.showSnz; render(); },
   noteDel: async el => { const m = el.dataset.m; S.notes = S.notes || {}; (S.notes[m] || []).splice(+el.dataset.i, 1); if (!S.notes[m]?.length) delete S.notes[m]; await saveNotes(); render(); },
   protoRenew: el => openProto(el.dataset.m),
+  doseFix: el => openDoseFix(el.dataset.m), doseSave: el => doseSave(el.dataset.m), doseKeep: el => doseKeep(el.dataset.m),
   protoSave: el => protoSave(el.dataset.m),
   madrsDo: el => openMadrs(el.dataset.m),
   madrsSave: el => madrsSave(el.dataset.m),
@@ -9236,13 +9712,13 @@ document.addEventListener('input', e => {
   if (el.dataset.prn && S.prn){ const [i, f] = el.dataset.prn.split('|'); if (S.prn.list[+i]) S.prn.list[+i][f] = el.value; }
   if (el.dataset.rk && S.prn){ const [i, f] = el.dataset.rk.split('|'); if (S.prn.rk[+i]) S.prn.rk[+i][f] = el.value; }
   if (el.id === 'coText'){ const first = S.coEdit == null; S.coEdit = el.value; coAutosave(); if (first){ const en = $('#coEditNote'); if (en) en.innerHTML = EDIT_HINT; } }
-  if (el.dataset.cv && S.co){ const [w, f] = el.dataset.cv.split('|'); const x = (S.co.vit = S.co.vit || {})[w] || (S.co.vit[w] = {}); x[f] = f === 'at' ? fromHHMM(el.value) : el.value.trim(); if (f !== 'at' && x.at == null && el.value.trim()){ x.at = nowMin(); const t = document.querySelector(`[data-cv="${w}|at"]`); if (t) t.value = hhmm(x.at); } coAutosave(); if (S.coEdit == null) coRefresh(); }
+  if (el.dataset.cv && S.co){ const [w, f] = el.dataset.cv.split('|'); const x = (S.co.vit = S.co.vit || {})[w] || (S.co.vit[w] = {}); x[f] = f === 'at' ? fromHHMM(el.value) : el.value.trim(); if (f !== 'at' && x.at == null && el.value.trim()){ x.at = nowMin(); const t = document.querySelector(`[data-cv="${w}|at"]`); if (t){ t.value = hhmm(x.at); qtShow(t); } } coAutosave(); if (S.coEdit == null) coRefresh(); }
   if ((el.dataset.co || el.dataset.rx != null) && S.co) coAutosave();
   if (el.dataset.co && S.co && (el.tagName === 'TEXTAREA' || el.type === 'number')){ S.co[el.dataset.co] = el.value; if (S.coEdit == null) coRefresh(); }
   if (el.dataset.rx != null && S.co && el.tagName === 'INPUT' && el.type !== 'time'){ S.co.rescue[+el.dataset.rx][el.dataset.rf] = el.value; if (S.coEdit == null) coRefresh(); }
   if (el.id === 'gq') S.gq = el.value;
   if (el.dataset.input){ S[el.dataset.input] = el.value; clearTimeout(S._t); S._t = setTimeout(render, 180); }
-  if (el.dataset.adm){ S.adm[el.dataset.adm] = el.value; clearTimeout(S._a); S._a = setTimeout(() => { const id = el.id, pos = el.selectionStart; renderAdmin(); const n = document.getElementById(id); if (n){ n.focus(); try { n.setSelectionRange(pos, pos); } catch {} } }, 300); }
+  if (el.dataset.adm && el.type !== 'hidden'){ S.adm[el.dataset.adm] = el.value; clearTimeout(S._a); S._a = setTimeout(() => { const id = el.id, pos = el.selectionStart; renderAdmin(); const n = document.getElementById(id); if (n){ n.focus(); try { n.setSelectionRange(pos, pos); } catch {} } }, 300); }
   if (el.dataset.disp){ S.disp[el.dataset.disp] = el.value; clearTimeout(S._d); S._d = setTimeout(() => { const id = el.id, pos = el.selectionStart; renderDispose(); const n = document.getElementById(id); if (n){ n.focus(); try { n.setSelectionRange(pos, pos); } catch {} } }, 300); }
 });
 document.addEventListener('toggle', e => { const d = e.target; if (d.dataset?.sec === 'sched' && CFG.schedOpen !== d.open){ CFG.schedOpen = d.open; saveLocal(); } if (d.dataset?.sec === 'admin') S.adminOpen = d.open; if (d.dataset?.day){ S.openDays = S.openDays || new Set(); d.open ? S.openDays.add(+d.dataset.day) : S.openDays.delete(+d.dataset.day); } if (d.dataset?.open){ S.open = S.open || {}; S.open[d.dataset.open] = d.open; } }, true);
@@ -9393,7 +9869,7 @@ setInterval(() => {
 let _loading = null, _again = false;
 const REFRESH_MS = 20000;   // workbook changes refresh the panel at most once per 20 s
 // Shared document settings: sent to the full-screen view on load, and watched for other people's saves. New esk* keys go here.
-const DOC_KEYS = ['eskRemsCov', 'eskPull', 'eskAudit', 'eskTasks', 'eskSnooze', 'eskProvAlias', 'eskFreqAlias', 'eskFreqRate', 'eskProvCred', 'eskCapacity', 'eskNotes', 'eskDocs', 'eskVisit', 'eskShared', 'eskDailyDay', 'eskCancel', 'eskApptList', 'eskTest', 'Office.AutoShowTaskpaneWithDocument'];
+const DOC_KEYS = ['eskLuma', 'eskRemsCov', 'eskPull', 'eskAudit', 'eskTasks', 'eskSnooze', 'eskProvAlias', 'eskFreqAlias', 'eskFreqRate', 'eskProvCred', 'eskCapacity', 'eskNotes', 'eskDocs', 'eskVisit', 'eskShared', 'eskDailyDay', 'eskCancel', 'eskApptList', 'eskTest', 'Office.AutoShowTaskpaneWithDocument'];
 // Check the shared settings (vitals, PRNs, bays…) for other people's saves every 2 s; a change is applied at once (applyDocs).
 // Pane only; the full-screen view hears it from the pane. A change then reloads after PROV_REFRESH_MS / REFRESH_MS.
 const POLL_MS = () => 2000, PROV_REFRESH_MS = 2500;
@@ -9424,6 +9900,7 @@ function onWorkbookChange(kind){
 function applyDocs(){
   const g = k => S.store.getDoc(k), fresh = g('eskVisit');
   if (fresh) S.visit = visitMerge(S.visit || {}, S._vlogBase || (S._vlogBase = {}), JSON.parse(JSON.stringify(fresh)));
+  S.lumaDoc = g('eskLuma') || S.lumaDoc || null;
   S.cancel = g('eskCancel') || S.cancel || {}; S.test = g('eskTest') || null; S.pull = g('eskPull') || S.pull || {}; S.tasks = g('eskTasks') || S.tasks || {}; S.snooze = g('eskSnooze') || S.snooze || {};
   S.notes = g('eskNotes') || S.notes || {}; S.docs = g('eskDocs') || S.docs || {}; S.shared = g('eskShared') || S.shared || {}; applySharedCfg();
   try { derive(); } catch (e){ console.error(e); }
@@ -9567,7 +10044,7 @@ function openFull(pop){
       if (window.DevUpdates && DevUpdates.receive(m)) return;   // a Dev Update dismissed in full screen
       if (m.ev === 'close'){ try { DLG.close(); } catch {} DLG = null; S.full = false; S._dlgView = null; reload(true); return; }
       if (m.ev === 'pview'){ const was = S._dlgView; S._dlgView = m.v || null; S._dlgInput = +m.input || 0; presBeat(was !== S._dlgView); return; }
-      if (m.ev === 'notify' && m.d){ const { button, ...d } = m.d; nfySendNow(d, !!button); return; }   // Teams send from the full-screen view
+      if (m.ev === 'notify' && m.d){ const { button, ...d } = m.d; if (d.notice){ nfyNoticeNow(d); return; } nfySendNow(d, !!button); return; }   // Teams send from the full-screen view
       if (m.ev === 'alert'){ if (alertsWinOk()) sendAlert(m.a || {}); else playSound(m.a?.sound); return; }   // an alert from the full-screen view, for the alerts window
       if (m.op === 'upsertBenefits'){ S._writing = true; try { reply({ rid: m.rid, ok: true, res: await S.store.upsertBenefits(...(m.args || [])) }); } catch (e){ reply({ rid: m.rid, ok: false, err: e.message || String(e) }); } finally { S._writing = false; S._selfWriteAt = Date.now(); } return; }   // Sohar benefits import from the full-screen view
       const { rid, op, args } = m;

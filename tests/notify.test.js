@@ -16,7 +16,9 @@ function setup(){
 const FLOW = 'https://default00.11.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/aaa/triggers/manual/paths/invoke?api-version=1&sig=TEST';
 const CHAT_A = '19:aaa@thread.v2', CHAT_C = '19:ccc@thread.v2';
 const base = { provider: 'Dr A', patient: 'SMIJAN', bay: '2', clinic: 'SRL', sentBy: 'Tech T', sn: '2404' };
-const texts = card => card.body.map(b => b.text != null ? b.text : b.inlines.map(r => r.text).join(''));
+const sub = x => x.text != null ? x.text : x.facts ? x.facts.map(f => f.title + ': ' + f.value).join(' | ') : (x.inlines || []).map(r => r.text).join('');
+const texts = card => card.body.map(b => b.type === 'Container' ? b.items.map(sub).join(' / ') : sub(b));
+const ST = '🩺 ', VERIFY = 'Please verify the lot and serial number prior to administration.';
 const flags = card => card.body.flatMap(b => b.inlines || []).filter(r => r.weight === 'Bolder').map(r => r.text + '|' + r.color);
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('ok', name); };
 
@@ -44,14 +46,22 @@ let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('ok', na
     const p = posts.at(-1); assert.strictEqual(p.url, FLOW); assert.strictEqual(p.o.headers['Content-Type'], 'application/json');
     const b = p.body; assert.strictEqual(b.event, 'vitals'); assert.deepStrictEqual([...b.chats], [CHAT_A]); assert.strictEqual(b.mentionId, 'dra@example.com');
     assert.strictEqual(b.card.type, 'AdaptiveCard'); assert.strictEqual(b.card.version, '1.4'); assert.strictEqual(b.card.body[0].type, 'TextBlock'); assert.strictEqual(b.card.body[1].type, 'RichTextBlock'); assert.strictEqual(b.type, undefined, 'not wrapped for the template');
-    assert.deepStrictEqual([...texts(b.card)], ['<at>Alex Able</at> SMIJAN is ready in Bay 2', 'Stage: Initial Vitals', 'BP: 116/70, HR: 69, SpO2: 99%', 'SN: 2404 | Sent By: Tech T']);
-    assert.strictEqual(b.card.body[0].weight, 'Bolder'); assert.strictEqual(b.card.body[3].inlines[0].isSubtle, true); assert.strictEqual(flags(b.card).length, 0, 'nothing flagged');
-    assert.deepStrictEqual([...b.card.body.map(x => x.spacing)], ['Default', 'Medium', 'Medium', 'Medium'], 'space between the title and each line');
-    assert.deepStrictEqual([...b.card.body.map(x => !!x.separator)], [false, true, true, true], 'a separator line between sections');
+    assert.deepStrictEqual([...texts(b.card)], [ST + 'SMIJAN is ready in Bay 2', 'Stage: Initial Vitals', 'BP: 116/70, HR: 69, SpO2: 99%', `<at>Alex Able</at> ${VERIFY} / Lot: not on the Inventory yet | Serial: 2404`, 'Sent By: Tech T']);
+    assert.strictEqual(b.card.body[0].weight, 'Bolder'); assert.strictEqual(b.card.body[0].size, 'Medium'); assert.strictEqual(b.card.body[4].inlines[0].isSubtle, true); assert.strictEqual(flags(b.card).length, 0, 'nothing flagged');
+    assert.strictEqual(b.card.body[3].type, 'Container'); assert.strictEqual(b.card.body[3].style, 'emphasis'); assert.strictEqual(b.card.body[3].items[1].type, 'FactSet');
+    assert.deepStrictEqual([...b.card.body.map(x => x.spacing)], ['Default', 'Medium', 'Medium', 'Medium', 'Medium'], 'space between the title and each line');
+    assert.deepStrictEqual([...b.card.body.map(x => !!x.separator)], [false, true, true, true, true], 'a separator line between sections');
     const e = b.card.msteams.entities[0]; assert.strictEqual(e.text, '<at>Alex Able</at>'); assert.strictEqual(e.mentioned.id, 'dra@example.com'); assert.strictEqual(e.mentioned.name, 'Alex Able');
     assert(!texts(b.card).some(x => /^Provider/.test(x)), 'no Provider row');
-    assert.strictEqual(b.message, 'SMIJAN is ready in Bay 2<br>Stage: Initial Vitals<br>BP: 116/70, HR: 69, SpO2: 99%<br>SN: 2404 | Sent By: Tech T'); assert.strictEqual(b.sn, '2404');
+    assert.strictEqual(b.message, `SMIJAN is ready in Bay 2<br>Stage: Initial Vitals<br>BP: 116/70, HR: 69, SpO2: 99%<br><b>${VERIFY}</b> Lot: not on the Inventory yet · Serial: 2404<br>Sent By: Tech T`); assert.strictEqual(b.sn, '2404');
     assert.strictEqual(b.patient, 'SMIJAN'); assert.strictEqual(b.source, 'ESK Tracker');
+  });
+  await t('kit section: full lot + serial to verify before the dose (provider @ there); "Kit administered" after', async () => {
+    await C.onVitalsSaved({ ...base, stage: 'initial', vitals: { bp: '120/80' }, kit: { lot: 'LOT77', sn: 'SN000123', given: false } });
+    let x = texts(posts.at(-1).body.card); assert.strictEqual(x[0], ST + 'SMIJAN is ready in Bay 2', 'no mention in the title');
+    assert.strictEqual(x[3], `<at>Alex Able</at> ${VERIFY} / Lot: LOT77 | Serial: SN000123`);
+    await C.sendToProviderChatButton({ ...base, stage: '40-min', vitals: { bp: '120/80' }, kit: { lot: 'LOT77', sn: 'SN000123', given: true } });
+    x = texts(posts.at(-1).body.card); assert.strictEqual(x[3], '<at>Alex Able</at> Kit administered: / Lot: LOT77 | Serial: SN000123');
   });
   await t('later vitals in range: nothing sent; HIGH and LOW flags sit on the vital that tripped', async () => {
     const k = posts.length;
@@ -71,8 +81,8 @@ let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('ok', na
     assert.strictEqual((await C.onVitalsSaved({ ...base, stage: 'recheck', vitals: { bp: '150/95' } })).sent, false, 'recheck alerts off');
     const r = await C.onVitalsSaved({ ...base, stage: 'recheck', vitals: { bp: '184/122', hr: '96', spo2: '96%' } });
     assert.strictEqual(r.sent, true); assert.strictEqual(r.level, 'emergency'); const b = posts.at(-1).body;
-    assert.strictEqual(b.level, 'emergency'); assert(!b.card.body.some(x => x.type === 'Container'), 'plain card, only the word is colored');
-    assert.deepStrictEqual([...texts(b.card)].slice(0, 3), ['<at>Alex Able</at> EMERGENCY: SMIJAN in Bay 2', 'Stage: Recheck Vitals *EMERGENCY* at or above 180/120', 'BP: 184/122, HR: 96, SpO2: 96%']);
+    assert.strictEqual(b.level, 'emergency'); assert.strictEqual(b.card.body.filter(x => x.type === 'Container').length, 1, 'only the kit section is boxed; flags are colored words');
+    assert.deepStrictEqual([...texts(b.card)].slice(0, 3), ['🚨 EMERGENCY: SMIJAN in Bay 2', 'Stage: Recheck Vitals *EMERGENCY* at or above 180/120', 'BP: 184/122, HR: 96, SpO2: 96%']);
     assert.deepStrictEqual([...flags(b.card)], ['*EMERGENCY*|Attention'], 'asterisks shown as written, in red');
     assert(/Stage: Recheck Vitals <b>\*EMERGENCY\*<\/b> at or above 180\/120<br>BP: 184\/122, HR: 96/.test(b.message), b.message);
     await C.setNotifyConfig('NotifyRecheck', 'TRUE');
@@ -80,15 +90,15 @@ let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('ok', na
   await t('MentionProvider off, or no MentionId: no mention, title stays plain', async () => {
     await C.setNotifyConfig('MentionProvider', 'FALSE');
     await C.onVitalsSaved({ ...base, stage: 'initial', vitals: { bp: '120/80' } });
-    let b = posts.at(-1).body; assert.strictEqual(texts(b.card)[0], 'SMIJAN is ready in Bay 2'); assert.strictEqual(b.card.msteams, undefined); assert.strictEqual(b.mentionId, '');
+    let b = posts.at(-1).body; assert.strictEqual(texts(b.card)[0], ST + 'SMIJAN is ready in Bay 2'); assert(!/<at>/.test(texts(b.card).join(''))); assert.strictEqual(b.card.msteams, undefined); assert.strictEqual(b.mentionId, '');
     await C.setNotifyConfig('MentionProvider', 'TRUE');
     await C.onVitalsSaved({ ...base, provider: 'Dr C', stage: 'initial', vitals: { bp: '120/80' } });
     b = posts.at(-1).body; assert.deepStrictEqual([...b.chats], [CHAT_C]); assert.strictEqual(b.card.msteams, undefined);
   });
   await t('free text cannot format the card: markdown characters in the title are escaped; other lines are plain text; old HTML templates lose their tags', async () => {
     await C.onVitalsSaved({ ...base, patient: 'SMI_JAN*', sentBy: 'T**', stage: 'initial', vitals: { bp: '120/80' } });
-    const x = texts(posts.at(-1).body.card); assert(x[0].endsWith('SMI\\_JAN\\* is ready in Bay 2'), x[0]); assert.strictEqual(x.at(-1), 'SN: 2404 | Sent By: T**', 'plain-text runs show it as typed');
-    await C.onVitalsSaved({ ...base, sn: '', stage: 'initial', vitals: { bp: '120/80' } }); assert.strictEqual(texts(posts.at(-1).body.card).at(-1), 'Sent By: Tech T', 'no SN known: Sent By alone');
+    const x = texts(posts.at(-1).body.card); assert(x[0].endsWith('SMI\\_JAN\\* is ready in Bay 2'), x[0]); assert.strictEqual(x.at(-1), 'Sent By: T**', 'plain-text runs show it as typed');
+    await C.onVitalsSaved({ ...base, sn: '', stage: 'initial', vitals: { bp: '120/80' } }); assert(texts(posts.at(-1).body.card).some(x => /No kit pulled yet/.test(x)), 'no kit known: still asks to verify');
     assert.strictEqual(C.nfyRender('<b>EMERGENCY</b> {patient} - Bay {bay}', { patient: 'SMIJAN', bay: 2 }), 'EMERGENCY SMIJAN - Bay 2');
   });
   await t('every send is logged for the in-app alerts; a disabled provider or one without a chat gets nothing', async () => {
@@ -117,26 +127,42 @@ let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('ok', na
     const before = (await C.readNotifyLogSince('2000')).length, k = posts.length;
     const r = await C.sendNotifyTest('Dr A', 'Tech T'); assert.strictEqual(r.ok, true); assert.strictEqual(r.mentioned, true); assert.strictEqual(posts.length, k + 1);
     const b = posts.at(-1).body; assert.strictEqual(posts.at(-1).url, FLOW); assert.strictEqual(b.event, 'test'); assert.strictEqual(b.patient, ''); assert.deepStrictEqual([...b.chats], [CHAT_A]);
-    assert(texts(b.card)[0].startsWith('<at>Alex Able</at> Test from ESK Tracker'));
+    assert(texts(b.card)[0].startsWith('🧪 Test from ESK Tracker')); assert(texts(b.card).some(x => x.startsWith('<at>Alex Able</at> ' + VERIFY + ' / Lot: TESTLOT1')));
     assert.strictEqual((await C.readNotifyLogSince('2000')).length, before);
     assert(/No group chat set/.test((await C.sendNotifyTest('Dr Z')).reason));
   });
   await t('MADRS due: its own line after the vitals, DUE flagged red; no line when not due', async () => {
     await C.onVitalsSaved({ ...base, stage: 'initial', vitals: { bp: '120/80' }, madrs: { authExp: '12/5', expired: false, last: '10/2' } });
-    const b = posts.at(-1).body; assert.deepStrictEqual([...texts(b.card)].slice(2), ['BP: 120/80', 'MADRS: DUE · auth exp 12/5 · last 10/2', 'SN: 2404 | Sent By: Tech T']);
+    const b = posts.at(-1).body; assert.deepStrictEqual([...texts(b.card)].slice(2), ['BP: 120/80', 'MADRS: DUE · auth exp 12/5 · last 10/2', `<at>Alex Able</at> ${VERIFY} / Lot: not on the Inventory yet | Serial: 2404`, 'Sent By: Tech T']);
     assert(flags(b.card).includes('DUE|Attention')); assert(/MADRS: <b>DUE<\/b> · auth exp 12\/5 · last 10\/2/.test(b.message), b.message);
     await C.onVitalsSaved({ ...base, stage: 'initial', vitals: { bp: '120/80' }, madrs: { authExp: '11/1', expired: true, last: '' } });
     assert(texts(posts.at(-1).body.card).includes('MADRS: DUE · auth expired 11/1'));
     await C.onVitalsSaved({ ...base, stage: 'initial', vitals: { bp: '120/80' } });
     assert(!texts(posts.at(-1).body.card).some(x => /MADRS/.test(x)));
   });
+  await t('visit notices: cancel with reason + next visit, late with ETA, bay; always sent, logged, MADRS line when due', async () => {
+    const k = posts.length;
+    let r = await C.sendVisitNotice({ ...base, kind: 'cancel', appt: '10:00 AM', reason: 'No ride', what: 'cancelled', next: 'Tue 12/15 10:00 AM', madrs: { authExp: '12/5', expired: false, last: '' } });
+    assert.strictEqual(r.ok, true); assert.strictEqual(r.message, 'SMIJAN: 10:00 AM visit cancelled');
+    let b = posts.at(-1).body; assert.strictEqual(b.event, 'visit'); assert.strictEqual(b.kind, 'cancel'); assert.deepStrictEqual([...b.chats], [CHAT_A]);
+    assert.deepStrictEqual([...texts(b.card)], ['<at>Alex Able</at> ❌ SMIJAN: 10:00 AM visit cancelled', 'Status: CANCELLED', 'Reason: No ride | Next visit: Tue 12/15 10:00 AM', 'MADRS: DUE · auth exp 12/5', 'Sent By: Tech T']);
+    r = await C.sendVisitNotice({ ...base, kind: 'cancel', appt: '10:00 AM', reason: 'Not well / BP too high', what: 'not proceeding', next: '' });
+    b = posts.at(-1).body; assert.strictEqual(texts(b.card)[0], '<at>Alex Able</at> ❌ SMIJAN: 10:00 AM visit not proceeding');
+    assert.strictEqual(texts(b.card)[2], 'Reason: Not well / BP too high | Next visit: None booked'); assert(flags(b.card).includes('NOT PROCEEDING|Attention'));
+    r = await C.sendVisitNotice({ ...base, kind: 'late', appt: '10:00 AM', eta: '10:20 AM' });
+    b = posts.at(-1).body; assert.deepStrictEqual([...texts(b.card)].slice(0, 2), ['<at>Alex Able</at> ⏰ SMIJAN is running late for 10:00 AM', 'Status: LATE · expected 10:20 AM']);
+    r = await C.sendVisitNotice({ ...base, kind: 'bay', bay: '3' }); assert.strictEqual(r.message, 'SMIJAN is in Bay 3');
+    assert.strictEqual(posts.length, k + 4, 'no thresholds: every notice goes');
+    const log = await C.readNotifyLogSince('2000'); assert(log.some(x => x.stage === 'cancel' && /No ride/.test(x.vitals)), 'log row for ESK Bays');
+    assert(/No group chat set/.test((await C.sendVisitNotice({ ...base, provider: 'Dr Z', kind: 'late' })).reason));
+  });
   await t('PRN at initial vitals: one amber pill per PRN after the vitals line, in the HTML twin too; none, no row', async () => {
     await C.onVitalsSaved({ ...base, stage: 'initial', vitals: { bp: '120/80' }, prn: [{ med: 'Zofran', dose: '4 mg ODT', time: '10:42 AM', by: 'Tech T' }, { med: 'Nifedipine', dose: '10 mg', time: '10:50 AM', by: '' }, { med: '', dose: 'x' }] });
-    const b = posts.at(-1).body, row = b.card.body[3];
+    const b = posts.at(-1).body; const row = b.card.body[3];
     assert.strictEqual(row.type, 'ColumnSet'); assert.strictEqual(row.separator, true); assert.strictEqual(row.columns.length, 2, 'blank med skipped');
     assert.deepStrictEqual(row.columns.map(c => [c.style, c.width, c.items[0].text]), [['warning', 'auto', 'PRN Zofran 4 mg ODT · 10:42 AM · by Tech T'], ['warning', 'auto', 'PRN Nifedipine 10 mg · 10:50 AM']]);
     assert.strictEqual(b.card.body[2].inlines.map(r => r.text).join(''), 'BP: 120/80', 'pills come after the vitals');
-    assert(/BP: 120\/80<br><b>PRN Zofran 4 mg ODT · 10:42 AM · by Tech T<\/b>; <b>PRN Nifedipine 10 mg · 10:50 AM<\/b><br>SN/.test(b.message), b.message);
+    assert(/BP: 120\/80<br><b>PRN Zofran 4 mg ODT · 10:42 AM · by Tech T<\/b>; <b>PRN Nifedipine 10 mg · 10:50 AM<\/b><br><b>Please verify/.test(b.message), b.message);
     await C.onVitalsSaved({ ...base, stage: 'initial', vitals: { bp: '120/80' }, prn: [] });
     assert(!posts.at(-1).body.card.body.some(x => x.type === 'ColumnSet'));
   });

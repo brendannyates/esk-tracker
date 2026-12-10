@@ -7,7 +7,7 @@ const code = src.match(/const PROTO_DAYS = [\s\S]*?\nfunction needsProto\(p\)\{[
 const EXP = 46376;   // a protocol exp date (serial); visits are given as days before it
 function run(today, visits, p = {}){
   const A = visits.map(v => typeof v === 'object' ? { mrn: '1', active: true, ...v, date: EXP + v.d } : { mrn: '1', active: true, date: EXP + v });
-  const C = { S: { A }, todaySerial: () => EXP + today, Math };
+  const C = { S: { A, tasks: p.tasks || {} }, todaySerial: () => EXP + today, Math, doseChgOpen: mrn => (C.S.tasks || {})[mrn + '|doseChg'] || null };
   vm.createContext(C); vm.runInContext(code + '\nthis.np = needsProto; this.from = protoDueFrom;', C);
   return C.np({ mrn: '1', status: 'Active', protoExp: EXP, ...p });
 }
@@ -29,4 +29,7 @@ t('a cancelled visit or another patient’s visit does not count', () => {
   assert.strictEqual(run(-12, [{ d: -12, active: false }]), false); assert.strictEqual(run(-12, [{ d: -12, mrn: '2' }]), false);
 });
 t('only active or pending patients', () => { assert.strictEqual(run(1, [], { status: 'Discharged' }), false); });
+t('a confirmed dose change makes a new protocol due right away', () => {
+  assert.strictEqual(run(-40, [-30]), false); assert.strictEqual(run(-40, [-30], { tasks: { '1|doseChg': { to: 56 } } }), true);
+});
 console.log(n + ' passed');

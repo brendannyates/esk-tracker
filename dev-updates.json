@@ -1,11 +1,65 @@
 {
   "updates": [
     {
+      "id": "2026-12-10-quick-entry",
+      "date": "2026-12-10",
+      "bullets": [
+        "Changed: Administer’s provider field is now On-Site Supervision (the Inventory column is unchanged).",
+        "Changed: Administer opens on the time. Type the hour, then the minutes: it moves on by itself, or press Space, Enter or Tab. AM or PM is picked from the appointment time; type a or p, or click it, to change it.",
+        "New: a time more than 20 minutes from the appointment needs a Yes, it’s right before saving.",
+        "Changed: BP is two boxes (120 / 80). The cursor moves on once the number is complete.",
+        "Changed: in time, BP, pulse and O2 boxes, Space moves to the next box like Tab and never types a space. The same time boxes are used for room time, vitals and recheck times, and the provider’s Confirm dose in ESK Bays."
+      ]
+    },
+    {
+      "id": "2026-12-10-luma-checkin",
+      "date": "2026-12-10",
+      "bullets": [
+        "New: each Today visit shows its Luma check-in (complete, 3 of 14, not started) and, from before rooming, what’s still open so the PCT can do it with the patient.",
+        "New: open items are tasks to tick: Copay (Mark Collected, showing what’s due after any Luma payment), each measure and each consent or form (Done). Nothing due on the Luma checklist means no copay tick. Discharge waits until all of them are ticked or Luma shows them done.",
+        "New: the copay line shows the deductible and out-of-pocket left from the Benefits tab.",
+        "New: Settings › Luma check-in takes the feed flow’s URL. The tracker updates every 10 minutes while there are visits today. Luma check-in stays in the tracker; it isn’t on the provider’s Teams card."
+      ]
+    },
+    {
+      "id": "2026-12-10-today-sections",
+      "date": "2026-12-10",
+      "bullets": [
+        "Changed: Today now sorts visits into Needs you now (high BP or low O2, overdue vitals, PRNs waiting, leftover disposal, dose to sign, bay still TBD), In chair (everything on time), To finish and Done.",
+        "New: To finish holds discharged patients until the Tx report, REMS form and the rest of the checklist are ticked. Their timeline stays open until then.",
+        "New: Patient late… shows 5 minutes after the appointment if there are no initial vitals. Add the expected time; the provider gets a Teams card.",
+        "Changed: Patient cancelled… (and Not proceeding… for a roomed patient who won’t be treated) asks for a reason. The provider gets a Teams card with the reason and the next booked visit.",
+        "Changed: Initial vitals need a bay number, or tick TBD. A TBD bay must be set within 30 minutes of rooming; the provider gets a Teams card with the bay.",
+        "New: The tracker suggests a bay before rooming, starting with the patient’s usual bay. The patient view shows their usual bay under Preferences.",
+        "New: The medication, lot and serial sit beside the visit’s main button. Click the lot or serial to copy it for the NextGen treatment report.",
+        "New: Provider Teams cards end with the lot and serial and ask the provider to verify them before administration. The @mention moved to that section.",
+        "New: Discharge lists what’s still open (consent, MADRS, booking, checklist).",
+        "New: The Tx report has a Not indicated by patient box beside each minutes question.",
+        "New: Click the patient’s name on a visit to open their patient view."
+      ]
+    },
+    {
       "id": "2026-12-10-prn-teams-card",
       "date": "2026-12-10",
       "bullets": [
         "New: PRNs you log at Room time + Initial vitals now show on the provider’s Teams card as an amber pill: medication, dose, time and who administered it.",
         "Changed: Each PRN now records who administered it (the person picked for today)."
+      ]
+    },
+    {
+      "id": "2026-12-10-dose-below-protocol",
+      "date": "2026-12-10",
+      "bullets": [
+        "New: When a patient gets less than their protocol dose two visits in a row, the tracker asks to update their Protocol mg to the dose they most recently received. It asks right after you record the second dose, and shows on Today, the patient’s to-dos and Schedule › Admin to-do.",
+        "New: Update Protocol mg writes the new dose to the Master Patient Tracker and flags New protocol and consent needed until the protocol is renewed. Change the order in NextGen too.",
+        "New: Keep current dose leaves the tracker as is. It asks again after the next visit below the protocol dose."
+      ]
+    },
+    {
+      "id": "2026-12-10-treating-provider-witnesses",
+      "date": "2026-12-10",
+      "bullets": [
+                "Changed: Disposal now asks for Witness #1 (PCT) and Witness #2 (Practice Manager if on-site)."
       ]
     },
     {

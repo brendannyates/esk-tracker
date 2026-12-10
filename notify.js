@@ -101,30 +101,47 @@ function nfyLines(d){
   var vr = nfyVitalsRuns(v); if (vr.length) out.push({ runs: vr });
   var pp = nfyPrnPills(d.prn); if (pp) out.push({ pills: pp });
   var mr = nfyMadrsRuns(d.madrs); if (mr) out.push({ runs: mr });
-  var foot = [], sn = String(d.sn == null ? '' : d.sn).trim(), by = String(d.sentBy == null ? '' : d.sentBy).trim();
-  if (sn) foot.push('SN: ' + sn);
-  if (by) foot.push('Sent By: ' + by);
-  if (foot.length) out.push({ runs: [nfyRun(foot.join(' | '), { subtle: true })] });
+  out[0].icon = d.icon || (nfyIsEmergencyBp(nfyParseBp(v.bp)) ? '🚨' : '🩺');   // siren / stethoscope, like the call alerts' phone
+  var vf = nfyVerify(d); if (vf) out.push(vf);
+  var by = String(d.sentBy == null ? '' : d.sentBy).trim();
+  if (by) out.push({ runs: [nfyRun('Sent By: ' + by, { subtle: true })] });
   return out;
 }
 // mention: { name, id } or null. id is the provider's email (UPN); if Teams shows the name as plain text, use the Entra object ID instead.
 // The <at> text in the title must match the entity text exactly, which is why both come from the same string.
+// Kit section at the bottom of a vitals card (the provider's @mention sits here): before the dose it asks the provider to verify
+// the lot and serial; once administered it shows the kit given. Teams cards have no copy-to-clipboard action, so the two values
+// sit on their own labeled lines (FactSet) where they are easy to select. d.kit = { lot, sn, given }; older callers send only d.sn.
+var NFY_VERIFY_ASK = 'Please verify the lot and serial number prior to administration.';
+function nfyVerify(d){
+  var k = d.kit || {}, lot = String(k.lot == null ? '' : k.lot).trim(), sn = String(k.sn == null ? '' : k.sn).trim() || String(d.sn == null ? '' : d.sn).trim();
+  if (!lot && !sn && !d.stage) return null;
+  var facts = [['Lot', lot || 'not on the Inventory yet'], ['Serial', sn || 'not on the Inventory yet']];
+  return { at: true, verify: { text: k.given ? 'Kit administered:' : (lot || sn ? NFY_VERIFY_ASK : 'No kit pulled yet. ' + NFY_VERIFY_ASK), facts: facts, given: !!k.given } };
+}
+function nfyFacts(L){ return { type: 'FactSet', spacing: 'Small', facts: L.map(function(f){ return { title: String(f[0]), value: String(f[1] == null ? '' : f[1]) }; }) }; }
+// Layout follows the Clinic Call Alerts cards: an emoji + bold title a size up, then sections split by separator lines.
 function nfyCard(lines, mention){
+  var atBlock = null;
   var body = lines.map(function(l, i){
-    var spacing = i === 0 ? 'Default' : 'Medium';   // room between the title and each line, with a separator line in it
-    // pills: a row of auto-width colored columns (Adaptive Cards 1.4 has no pill element; a styled Column is the colored box)
-    var b = l.pills ? { type: 'ColumnSet', spacing: spacing, columns: l.pills.map(function(p, j){
+    var spacing = i === 0 ? 'Default' : 'Medium', b;   // room between the title and each line, with a separator line in it
+    if (l.verify){
+      var tb = { type: 'TextBlock', text: nfyMd(l.verify.text), wrap: true, weight: 'Bolder', color: l.verify.given ? 'Default' : 'Warning' };
+      b = { type: 'Container', style: 'emphasis', spacing: spacing, items: [tb, nfyFacts(l.verify.facts)] }; if (l.at) atBlock = tb;
+    } else if (l.facts) b = { type: 'Container', spacing: spacing, items: [nfyFacts(l.facts)] };
+    else if (l.pills) b = { type: 'ColumnSet', spacing: spacing, columns: l.pills.map(function(p, j){   // Adaptive Cards 1.4 has no pill: a styled auto-width Column is the colored box
           return { type: 'Column', width: 'auto', style: p.style, spacing: j ? 'Small' : 'None',
-                   items: [{ type: 'TextBlock', text: nfyMd(p.text), size: 'Small', weight: 'Bolder', wrap: true }] }; }) }
-      : l.md != null ? { type: 'TextBlock', text: l.md, wrap: true, spacing: spacing } : { type: 'RichTextBlock', inlines: l.runs, spacing: spacing };
-    if (i === 0 && l.md != null) b.weight = 'Bolder';
+                   items: [{ type: 'TextBlock', text: nfyMd(p.text), size: 'Small', weight: 'Bolder', wrap: true }] }; }) };
+    else if (l.md != null) b = { type: 'TextBlock', text: (l.icon ? l.icon + ' ' : '') + l.md, wrap: true, spacing: spacing };
+    else b = { type: 'RichTextBlock', inlines: l.runs, spacing: spacing };
+    if (i === 0 && l.md != null){ b.weight = 'Bolder'; b.size = 'Medium'; }
     if (i > 0) b.separator = true;
     return b;
   });
   var card = { $schema: 'http://adaptivecards.io/schemas/adaptive-card.json', type: 'AdaptiveCard', version: '1.4', body: body };
   if (mention && mention.id) {
-    var at = '<at>' + mention.name + '</at>';
-    body[0].text = at + ' ' + body[0].text;
+    var at = '<at>' + mention.name + '</at>', tgt = atBlock || body[0];   // in the kit section when there is one, else the title
+    tgt.text = at + ' ' + tgt.text;
     card.msteams = { entities: [{ type: 'mention', text: at, mentioned: { id: mention.id, name: mention.name } }] };
   }
   return card;
@@ -132,7 +149,10 @@ function nfyCard(lines, mention){
 function nfyEscHtml(t){ return String(t).replace(/[&<>]/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
 // HTML twin of the same lines, for a fallback flow that posts a plain message instead of the card (flag words in bold).
 function nfyHtml(lines){
+  var fx = function(L){ return L.map(function(f){ return nfyEscHtml(f[0]) + ': ' + nfyEscHtml(f[1]); }).join(' · '); };
   return lines.map(function(l){
+    if (l.verify) return '<b>' + nfyEscHtml(l.verify.text) + '</b> ' + fx(l.verify.facts);
+    if (l.facts) return fx(l.facts);
     if (l.pills) return l.pills.map(function(p){ return '<b>' + nfyEscHtml(p.text) + '</b>'; }).join('; ');
     if (l.md == null) return l.runs.map(function(r){ var t = nfyEscHtml(r.text); return r.weight === 'Bolder' ? '<b>' + t + '</b>' : t; }).join('');
     // markdown title: escaped characters (\* \_ \\) are set aside first so they never count as bold markers
@@ -274,7 +294,7 @@ async function sendToProviderChat(data){
 
   var now = new Date();
   var title = nfyRender(tpl, Object.assign({ time: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }, data, { vitals: vitalsText, reasons: (data.reasons || []).join('; ') }));
-  var lines = nfyLines({ title: title, stage: data.stage, vitals: typeof data.vitals === 'object' ? data.vitals : {}, prn: data.prn, madrs: data.madrs, sn: data.sn, sentBy: data.sentBy });
+  var lines = nfyLines({ title: title, stage: data.stage, vitals: typeof data.vitals === 'object' ? data.vitals : {}, prn: data.prn, madrs: data.madrs, sn: data.sn, kit: data.kit, sentBy: data.sentBy });
   var mention = nfyMention(s, route, data.provider);
   var payload = { event: 'vitals', chats: route.chats, card: nfyCard(lines, mention), message: nfyHtml(lines), mentionId: mention ? mention.id : '',
                   level: level, stage: data.stage || '', patient: data.patient || '', bay: String(data.bay || ''), clinic: data.clinic || '', sn: String(data.sn || ''),
@@ -294,6 +314,46 @@ async function sendToProviderChat(data){
   }
 }
 
+// ---- Visit notices: late, cancelled / not proceeding, bay set after TBD. Always sent (no vitals rules, no stage toggles) to the
+// provider's chat through the same flow, with a log row so ESK Bays flags it. The card reads:
+//   <at>Provider</at> GRECAR: 10:00 AM visit cancelled          (or "... is running late for 10:00 AM" / "... is in Bay 3")
+//   Reason: No ride                                             cancel only
+//   Next visit: Tue 12/15 10:00 AM   (or "none booked" in red)  cancel only
+//   Status: LATE · expected 10:20 AM                            late only
+//   MADRS: DUE · ...                                            when due
+//   Sent By: John C.
+// d: { provider, patient, bay, clinic, kind: 'late'|'cancel'|'bay', appt, eta, reason, what: 'cancelled'|'not proceeding', next, madrs, sentBy }
+var NFY_NOTICE_ICON = { late: '⏰', cancel: '❌', bay: '🛏️' };
+var NFY_NOTICE_TITLE = { late: '{patient} is running late for {appt}', cancel: '{patient}: {appt} visit {what}', bay: '{patient} is in Bay {bay}' };
+function nfyNoticeLines(d){
+  var out = [{ md: nfyRender(NFY_NOTICE_TITLE[d.kind] || '{patient}', d), icon: NFY_NOTICE_ICON[d.kind] || '' }];
+  if (d.kind === 'late') out.push({ runs: [nfyRun('Status: '), nfyRun('LATE', { bold: true, color: NFY_FLAG_COLOR.high }), nfyRun(d.eta ? ' · expected ' + d.eta : ' · no arrival time yet')] });
+  if (d.kind === 'cancel'){
+    out.push({ runs: [nfyRun('Status: '), nfyRun(String(d.what || 'cancelled').toUpperCase(), { bold: true, color: NFY_FLAG_COLOR.high })] });
+    out.push({ facts: [['Reason', String(d.reason || 'not given')], ['Next visit', d.next || 'None booked']] });
+  }
+  var mr = nfyMadrsRuns(d.madrs); if (mr) out.push({ runs: mr });
+  if (String(d.sentBy || '').trim()) out.push({ runs: [nfyRun('Sent By: ' + String(d.sentBy).trim(), { subtle: true })] });
+  return out;
+}
+async function sendVisitNotice(d){
+  var s = await loadNotifySettings();
+  if (!nfyTruthy(s.config.Enabled)) return { ok: false, reason: 'Notifications are off (tblNotifyConfig > Enabled)' };
+  var problem = nfyRouteProblem(s, d.provider); if (problem) return { ok: false, reason: problem };
+  var route = s.routes[nfyNorm(d.provider)], now = new Date(), lines = nfyNoticeLines(d), mention = nfyMention(s, route, d.provider);
+  var payload = { event: 'visit', kind: d.kind, chats: route.chats, card: nfyCard(lines, mention), message: nfyHtml(lines), mentionId: mention ? mention.id : '',
+                  level: 'standard', stage: d.kind, patient: d.patient || '', bay: String(d.bay || ''), clinic: d.clinic || '', sn: '',
+                  sentBy: d.sentBy || '', sentAt: now.toISOString(), source: 'ESK Tracker' };
+  var detail = d.kind === 'cancel' ? (d.what || 'cancelled') + ': ' + (d.reason || '') : d.kind === 'late' ? 'late' + (d.eta ? ', expected ' + d.eta : '') : 'bay ' + (d.bay || '');
+  try { await appendNotifyLog({ provider: d.provider || '', patient: payload.patient, bay: payload.bay, stage: d.kind, vitals: detail, level: 'standard', sentBy: payload.sentBy, sentAt: payload.sentAt }); }
+  catch (e) { console.warn('notify log', e); }
+  try {
+    var a = await nfyPost(s.webhook, payload);
+    if (!a.ok) return { ok: false, reason: a.reason };
+    return { ok: true, message: nfyPlain(lines[0].md), unconfirmed: !!a.unconfirmed };
+  } catch (e) { return { ok: false, reason: 'Network error: ' + e.message }; }
+}
+
 // Settings › Teams notifications › "Send test": one test card to a provider's chat (with their @mention when that's on), no log row, no patient.
 // { ok, status } means the flow accepted it; whether the card then posted shows in the chat and the flow's run history.
 async function sendNotifyTest(provider, sentBy){
@@ -301,7 +361,7 @@ async function sendNotifyTest(provider, sentBy){
   var problem = nfyRouteProblem(s, provider); if (problem) return { ok: false, reason: problem };
   var route = s.routes[nfyNorm(provider)], now = new Date();
   var title = 'Test from ESK Tracker - ' + now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  var lines = nfyLines({ title: title, stage: '', vitals: { bp: '142/87', hr: '69', spo2: '99%' }, sentBy: sentBy });
+  var lines = nfyLines({ title: title, stage: '', icon: '🧪', vitals: { bp: '142/87', hr: '69', spo2: '99%' }, kit: { lot: 'TESTLOT1', sn: 'TESTSN0001' }, sentBy: sentBy });
   var mention = nfyMention(s, route, provider);
   var payload = { event: 'test', chats: route.chats, card: nfyCard(lines, mention), message: nfyHtml(lines), mentionId: mention ? mention.id : '',
                   level: 'standard', stage: 'test', patient: '', bay: '', clinic: '', sentBy: sentBy || '', sentAt: now.toISOString(), source: 'ESK Tracker' };
