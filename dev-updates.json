@@ -1,6 +1,14 @@
 {
   "updates": [
     {
+      "id": "2026-12-10-treating-provider-witnesses",
+      "date": "2026-12-10",
+      "bullets": [
+        "Changed: Supervising physician now reads Treating Provider.",
+        "Changed: Disposal now asks for Witness #1 (PCT) and Witness #2 (Practice Manager if on-site)."
+      ]
+    },
+    {
       "id": "2026-12-08-meds-schedule-audit",
       "date": "2026-12-08",
       "bullets": [

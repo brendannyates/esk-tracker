@@ -44,7 +44,7 @@ t('disposal row: method, mg, witness in Disposing PCT, practice manager as is', 
   assert.strictEqual(o.disposalmethod, 'Blue Bin'); assert.strictEqual(o.mgdisposed, 56); assert.strictEqual(o.disposingpct, 'Tech A'); assert.strictEqual(o.practicemanager, 'PM A');
   assert.strictEqual(o.markedfordisposal, 'Yes'); assert.strictEqual(o.administeredmg, undefined, 'the given dose is kept');
   assert.deepStrictEqual(Object.keys(o).sort(), ['dateofdisposal', 'disposalmethod', 'disposingpct', 'markedfordisposal', 'mgdisposed', 'practicemanager']);
-  assert(C.leftMsgHTML({ admin: 28, recv: 84, remaining: 56, id: 'x' }, false).includes('witness (disposing PCT) and practice manager'), 'banner names the witness');
+  assert(C.leftMsgHTML({ admin: 28, recv: 84, remaining: 56, id: 'x' }, false).includes('Witness #1 (PCT) and Witness #2 (Practice Manager if on-site)'), 'banner names the witness');
 });
 t('expired unused kit: Administered (mg) says Marked For Disposal', () => {
   assert.strictEqual(C.dispObj({ administered: false, adminRaw: null }).administeredmg, 'Marked For Disposal');
