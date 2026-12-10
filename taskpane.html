@@ -6,7 +6,7 @@
 <title>ESK Tracker</title>
 <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
 <script src="notify-settings.js?v=61"></script>
-<script src="notify.js?v=64"></script>
+<script src="notify.js?v=63"></script>
 <link rel="stylesheet" href="dev-updates.css?v=62">
 <script src="dev-updates.js?v=62"></script>
 <style>
@@ -765,6 +765,7 @@ button.doc{cursor:pointer} button.doc:hover{background:color-mix(in srgb,var(--s
 .pg-today .tside .facts dt{font-size:13px}
 .ckbox{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;display:grid;gap:4px}
 .ckbox.open{border-color:var(--bad);background:var(--bad-soft)}
+.ckbox.pre{border-color:var(--warn);background:var(--warn-soft)}
 .ckhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .ckpill{display:inline-block;border-radius:999px;padding:2px 10px;font-weight:700;font-size:12.5px;background:var(--ok-soft);color:var(--ok)}
 .ckpill.warn{background:var(--warn-soft);color:var(--warn)}.ckpill.bad{background:var(--bad);color:var(--bad-ink)}.ckpill.muted{background:var(--surface2);color:var(--muted)}
@@ -1419,7 +1420,7 @@ function benLine(o){
 const LUMA_URL_KEY = 'LumaCheckinUrl';
 const LUMA_EVERY_MS = 10 * 60000, LUMA_STALE_MS = 45 * 60000;
 const LUMA_DONE = /^(completed|complete|done|submitted)$/i;
-const LUMA_GROUPS = [['copay', 'Copay', /pay link|pay form|luma pay|payment|card on file|financial agreement/i],
+const LUMA_GROUPS = [['copay', 'Copay', /pay link|pay form|luma pay|payment/i],
   ['measures', 'Measures', /phq|gad|cross-cutting|madrs|pcl|bocs|measure/i], ['forms', 'Consent & forms', /./]];
 const lumaGroup = n => (LUMA_GROUPS.find(g => g[2].test(String(n || ''))) || LUMA_GROUPS[2])[0];
 const lumaMoney = c => c == null || c === '' || !isFinite(+c) ? '' : '$' + (Math.round(+c) / 100).toFixed(2).replace(/\.00$/, '');
@@ -1441,18 +1442,20 @@ function lumaIndex(j, mrns){
 function lumaState(row, v){
   const raw = (row?.lists || []).flatMap(l => l.items || []); if (!raw.length) return null;
   const ck = v?.ck || {}, seen = new Set(), items = [];
+  const due = row.copayCents == null || row.copayCents === '' || !isFinite(+row.copayCents) ? null : Math.max(0, Math.round(+row.copayCents) - (+row.paidCents || 0));
   for (const it of raw){ const n = String(it.n || '').trim(); if (!n || seen.has(n)) continue; seen.add(n);
     const g = lumaGroup(n), luma = LUMA_DONE.test(String(it.s || '')), tick = ck[g === 'copay' ? 'copay' : n] || null;
-    items.push({ n, g, luma, tick, done: luma || !!tick, s: String(it.s || '') }); }
-  const open = items.filter(x => !x.done), doneLuma = items.filter(x => x.luma).length;
+    const none = g === 'copay' && due === 0;   // nothing due per the Luma checklist: no copay to collect
+    items.push({ n, g, luma, tick, none, done: luma || !!tick || none, s: String(it.s || '') }); }
+  const open = items.filter(x => !x.done), doneLuma = items.filter(x => x.luma || x.none).length;
   return { items, open, total: items.length, doneLuma, lumaComplete: doneLuma === items.length, complete: !open.length,
     started: items.some(x => x.luma || /progress/i.test(x.s)), phase: !v || v.start == null ? 'pre' : v.out ? 'post' : 'clinic',
-    copayCents: row.copayCents ?? null, paidCents: +row.paidCents || 0 };
+    copayCents: row.copayCents ?? null, paidCents: +row.paidCents || 0, due };
 }
 // The pill: before rooming it's the patient's own progress; once roomed it's what staff still have to do.
 function lumaPill(s){
   if (!s) return null;
-  if (s.phase === 'pre') return s.lumaComplete ? { tone: 'ok', text: 'Check-in complete' } : !s.started ? { tone: 'muted', text: 'Check-in not started' } : { tone: 'warn', text: `Check-in ${s.doneLuma} of ${s.total}` };
+  if (s.phase === 'pre') return s.complete && !s.lumaComplete ? { tone: 'ok', text: 'Check-in finished in clinic' } : s.lumaComplete ? { tone: 'ok', text: 'Check-in complete' } : !s.started ? { tone: 'muted', text: 'Check-in not started' } : { tone: 'warn', text: `Check-in ${s.doneLuma} of ${s.total}` };
   if (s.complete) return { tone: 'ok', text: s.lumaComplete ? 'Check-in complete' : 'Check-in finished in clinic' };
   return { tone: 'bad', text: `Check-in: ${s.open.length} to do in clinic` };
 }
@@ -1460,8 +1463,6 @@ function lumaPill(s){
 function lumaOpenText(s){
   return LUMA_GROUPS.map(([g, h]) => { const L = (s?.open || []).filter(x => x.g === g); return !L.length ? '' : g === 'copay' ? h : `${h}: ${L.map(x => x.n).join(', ')}`; }).filter(Boolean).join('; ');
 }
-// Provider's Teams card: one line while anything is open.
-const lumaTeams = s => !s || s.complete ? '' : `${s.doneLuma} of ${s.total} done · open: ${s.open.map(x => x.n).join(', ')}`;
 // ---------- end Luma check-in pure ----------
 // ---------- Eligibility feed: pure (no Excel calls; tests/elig-feed.test.js runs this block in Node) ----------
 // The 7 AM rotation publishes Eligibility History.csv (one row per Sohar pull, newest first; contract: eligibility-check FEED.md v1).
@@ -4585,8 +4586,7 @@ function nfyKit(a, v){
 function nfyMadrs(p){ return needsMadrs(p) ? { authExp: fmtD(p.authExp), expired: p.authExp < todaySerial(), last: p.lastMadrs ? fmtD(p.lastMadrs) : '' } : null; }
 function nfyData(key, stage, x){
   const a = S.A.find(y => y.key === key), v = visitGet(key) || {}; if (!a) return null;
-  const ci = typeof lumaFor === 'function' && !a.test ? todayModel(todaySerial()).find(y => y.a.key === key) : null;
-  return { luma: ci ? lumaTeams(lumaFor(ci)) : '', madrs: a.test ? null : nfyMadrs(S.byMrn.get(a.mrn)), provider: canonProv(a.rendering || S.byMrn.get(a.mrn)?.provider || ''), patient: a.test ? 'TEST-' + a.mrn : lasfirOf(nm(a.mrn)), bay: bayLabel(v.bay), clinic: CFG.clinic || '', sentBy: CFG.me || '', sn: nfyKitSn(a, v), kit: nfyKit(a, v),
+  return { madrs: a.test ? null : nfyMadrs(S.byMrn.get(a.mrn)), provider: canonProv(a.rendering || S.byMrn.get(a.mrn)?.provider || ''), patient: a.test ? 'TEST-' + a.mrn : lasfirOf(nm(a.mrn)), bay: bayLabel(v.bay), clinic: CFG.clinic || '', sentBy: CFG.me || '', sn: nfyKitSn(a, v), kit: nfyKit(a, v),
     vitals: { bp: x.bp || '', hr: x.hr || '', spo2: x.o2 ? x.o2 + '%' : '' }, visit: { vitalsCount: 1, adminTime: null }, stage };
 }
 async function nfyOnSaved(key, stage, x){
@@ -5002,17 +5002,17 @@ function lumaAsOf(){
 function lumaHTML(i){
   const s = lumaFor(i); if (!s) return '';
   const p = lumaPill(s), k = esc(i.a.key), head = `<div class="ckhead"><span class="ckpill ${p.tone}">${esc(p.text)}</span><span class="small muted">${lumaAsOf()}</span></div>`;
-  if (s.phase === 'pre') return `<div class="ckbox">${head}${s.lumaComplete ? '' : `<div class="small muted">Not roomed yet, so they can still finish it in Luma. Open: ${esc(lumaOpenText(s))}. Anything left becomes a task once they’re roomed.</div>`}</div>`;
-  if (s.complete && !s.items.some(x => x.tick)) return `<div class="ckbox">${head}</div>`;
+  if (s.complete && !s.items.some(x => x.tick || x.none)) return `<div class="ckbox">${head}</div>`;
   const ck = visitGet(i.a.key)?.ck || {};
   const done = (t, n) => `<span class="okText">✓ ${esc(t.by || '')} ${fmtT(t.at)}</span> <button class="linkbtn" data-act="ckUndo" data-k="${k}" data-n="${esc(n)}">Undo</button>`;
   const btn = (n, lab) => `<button class="btn sm" data-act="ckTick" data-k="${k}" data-n="${esc(n)}">${lab}</button>`;
-  const ben = benOf(i.a.mrn), money = [s.copayCents != null ? 'Luma copay ' + lumaMoney(s.copayCents) : '', s.paidCents ? 'paid ' + lumaMoney(s.paidCents) : '',
+  const ben = benOf(i.a.mrn), money = [s.due ? 'Due ' + lumaMoney(s.due) : '', s.paidCents ? `Luma copay ${lumaMoney(s.copayCents)}, paid ${lumaMoney(s.paidCents)}` : '',
     ben?.deductibleremaining ? 'Ded left ' + ben.deductibleremaining : '', ben?.oopremaining ? 'OOP left ' + ben.oopremaining : ''].filter(Boolean).join(' · ');
   const rows = LUMA_GROUPS.map(([g, h]) => { const L = s.items.filter(x => x.g === g && !x.luma); if (!L.length) return '';
-    if (g === 'copay') return `<li><span class="ckn"><b>${h}</b>${money ? ` <span class="muted">· ${esc(money)}</span>` : ''}<span class="small muted"> (${esc(L.map(x => x.n).join(', '))})</span></span>${ck.copay ? done(ck.copay, 'copay') : btn('copay', 'Collected')}</li>`;
+    if (g === 'copay') return `<li><span class="ckn"><b>${h}</b>${money ? ` <span class="muted">· ${esc(money)}</span>` : ''}<span class="small muted"> (${esc(L.map(x => x.n).join(', '))})</span></span>${L[0].none ? '<span class="okText">✓ Nothing due</span>' : ck.copay ? done(ck.copay, 'copay') : btn('copay', 'Mark Collected')}</li>`;
     return L.map(x => `<li><span class="ckn"><b>${h}</b> · ${esc(x.n)}</span>${x.tick ? done(x.tick, x.n) : btn(x.n, 'Done')}</li>`).join(''); }).join('');
-  return `<div class="ckbox${s.complete ? '' : ' open'}">${head}${s.complete ? '' : '<div class="small">Not finished in Luma. Do these in clinic before discharge:</div>'}<ul class="cklist">${rows}</ul></div>`;
+  const lead = s.complete ? '' : s.phase === 'pre' ? 'Not finished in Luma. They can still do it before the visit, or do it with them now. All of it is needed before discharge:' : 'Not finished in Luma. Do these in clinic before discharge:';
+  return `<div class="ckbox${s.complete ? '' : s.phase === 'pre' ? ' pre' : ' open'}">${head}${lead ? `<div class="small">${lead}</div>` : ''}<ul class="cklist">${rows}</ul></div>`;
 }
 async function lumaTick(key, n, on){
   const v = visitGet(key) || {}, ck = { ...(v.ck || {}) };
