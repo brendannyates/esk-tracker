@@ -6088,7 +6088,7 @@ function kitHistHTML(k){
 // (function declarations: the board can render before this part of the script has run)
 function sprayersText(mg){ const n = mg / 28; return mg > 0 && Number.isInteger(n) ? `${n} sprayer${n === 1 ? '' : 's'} (${mg} mg)` : `${mg} mg`; }   // each device holds 28 mg
 function leftKit(i){ const k = i?.adminKit; return k && !k.test && k.partialOpen ? k : null; }
-function leftMsgHTML(k, btn){ return `<div class="msg bad"><b>Leftover not disposed.</b> ${esc(k.admin)} mg was administered from a ${esc(k.recv)} mg kit. Dispose of the remaining ${sprayersText(k.remaining)} and record it: method, mg, witness (disposing PCT) and practice manager. This is a compliance record.${btn ? ` <button class="btn sm" data-act="dispose" data-id="${esc(k.id)}">Dispose…</button>` : ''}</div>`; }
+function leftMsgHTML(k, btn){ return `<div class="msg bad"><b>Leftover not disposed.</b> ${esc(k.admin)} mg was administered from a ${esc(k.recv)} mg kit. Dispose of the remaining ${sprayersText(k.remaining)} and record it: method, mg, Witness #1 (PCT) and Witness #2 (Practice Manager if on-site). This is a compliance record.${btn ? ` <button class="btn sm" data-act="dispose" data-id="${esc(k.id)}">Dispose…</button>` : ''}</div>`; }
 // The witness is the Disposing PCT column; the practice manager has to be present and is recorded as is.
 function dispObj(k){
   const obj = { markedfordisposal: 'Yes', dateofdisposal: { date: todaySerial() }, disposalmethod: S.disp.method, mgdisposed: +S.disp.mg, disposingpct: S.disp.pct, practicemanager: S.disp.pm };
@@ -6106,15 +6106,15 @@ function renderDispose(){
   const { out } = changesFor('kits', dispObj(k)); const probs = [], warns = [];
   if (!S.disp.method) probs.push('Choose the disposal method.');
   if (!(+S.disp.mg > 0)) probs.push('Enter mg disposed.');
-  if (!S.disp.pct) probs.push('Enter the witness (disposing PCT).'); if (!S.disp.pm) probs.push('Enter the practice manager who is present.');
+  if (!S.disp.pct) probs.push('Enter Witness #1 (PCT).'); if (!S.disp.pm) probs.push('Enter Witness #2 (Practice Manager if on-site).');
   if (k.administered && k.recv > 0 && +S.disp.mg > 0 && k.admin + +S.disp.mg !== k.recv) warns.push(`${k.recv} mg kit − ${k.admin} mg administered = ${k.recv - k.admin} mg left; you’re recording ${esc(S.disp.mg)} mg disposed.`);
   const methods = S.ref.disposalmethod || ['Blue Bin', 'Spravato Return'];
   openModal(`<h2>${S.disp.after ? 'Dispose of the leftover sprayers' : 'Dispose'} — row ${k.r + 3}</h2><div class="muted small">${kitLine(k)}</div>
     ${k.administered && k.partialOpen ? `<div class="msg bad"><b>Required.</b> ${esc(k.admin)} mg was administered from a ${esc(k.recv)} mg kit. Dispose of the remaining ${sprayersText(k.remaining)} now and record it below. Until it’s recorded the visit stays flagged.</div>` : ''}
     <div class="form2"><div><label class="lbl" for="dMethod">Disposal method</label><select id="dMethod" class="fld" data-disp="method" required><option value="" ${S.disp.method ? '' : 'selected'}>Choose…</option>${methods.map(v => `<option ${v === S.disp.method ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>
       <div><label class="lbl" for="dMg">mg disposed</label><input id="dMg" class="fld" type="number" data-disp="mg" value="${esc(S.disp.mg)}"></div>
-      <div><label class="lbl" for="dPct">Witness <span class="muted">(Disposing PCT)</span></label><input id="dPct" class="fld" data-disp="pct" list="dlPct" value="${esc(S.disp.pct)}"></div>
-      <div><label class="lbl" for="dPm">Practice manager <span class="muted">(must be present)</span></label><input id="dPm" class="fld" data-disp="pm" list="dlPm" value="${esc(S.disp.pm)}"></div>
+      <div><label class="lbl" for="dPct">Witness #1 <span class="muted">(PCT)</span></label><input id="dPct" class="fld" data-disp="pct" list="dlPct" value="${esc(S.disp.pct)}"></div>
+      <div><label class="lbl" for="dPm">Witness #2 <span class="muted">(Practice Manager if on-site)</span></label><input id="dPm" class="fld" data-disp="pm" list="dlPm" value="${esc(S.disp.pm)}"></div>
       <div><label class="lbl">Date of disposal</label><input class="fld ro" value="${fmtD(todaySerial(), 'full')}" readonly></div></div>
     ${datalist('dlPct', distinct('kits', 'disposingpct'))}${datalist('dlPm', distinct('kits', 'practicemanager'))}
     ${probs.map(p => `<div class="msg bad">${p}</div>`).join('')}${warns.map(p => `<div class="msg warn">${p}</div>`).join('')}
@@ -9008,7 +9008,7 @@ function settingsHTML(){
     <div class="set-grid">
       ${cf('sClinic', 'Clinic code')}
       ${cf('sLoc', 'Location name (audit sheet)', { ph: 'For example Castro' })}
-      ${cf('sPm', 'Practice manager', { list: 'dlPm2', wide: true })}
+      ${cf('sPm', 'Practice Manager (default Witness #2 for disposals)', { list: 'dlPm2', wide: true })}
     </div>
   </section>`;
   // Workbook settings: admin only (PIN or the admin code). Unlocked: the fields (saved for everyone) and Teams notifications. Locked:
