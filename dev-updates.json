@@ -1,6 +1,17 @@
 {
   "updates": [
     {
+      "id": "2026-12-10-quick-entry",
+      "date": "2026-12-10",
+      "bullets": [
+        "Changed: Administer’s provider field is now On-Site Supervision (the Inventory column is unchanged).",
+        "Changed: Administer opens on the time. Type the hour, then the minutes: it moves on by itself, or press Space, Enter or Tab. AM or PM is picked from the appointment time; type a or p, or click it, to change it.",
+        "New: a time more than 20 minutes from the appointment needs a Yes, it’s right before saving.",
+        "Changed: BP is two boxes (120 / 80). The cursor moves on once the number is complete.",
+        "Changed: in time, BP, pulse and O2 boxes, Space moves to the next box like Tab and never types a space. The same time boxes are used for room time, vitals and recheck times, and the provider’s Confirm dose in ESK Bays."
+      ]
+    },
+    {
       "id": "2026-12-10-luma-checkin",
       "date": "2026-12-10",
       "bullets": [

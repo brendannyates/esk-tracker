@@ -763,6 +763,10 @@ button.doc{cursor:pointer} button.doc:hover{background:color-mix(in srgb,var(--s
 .pg-today .tside .facts{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .pg-today .tside .facts>div{display:grid;grid-template-columns:minmax(0,1fr);gap:2px}
 .pg-today .tside .facts dt{font-size:13px}
+.qt,.qbp{display:inline-flex;align-items:center;gap:3px;max-width:100%}
+.qt .fld,.qbp .fld{flex:0 0 auto;width:3.4em;text-align:center;padding-left:4px;padding-right:4px}
+.qsep{font-weight:700;color:var(--muted)}
+.qt .qtap{margin-left:4px;min-width:3.4em}
 .ckbox{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;display:grid;gap:4px}
 .ckbox.open{border-color:var(--bad);background:var(--bad-soft)}
 .ckhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
@@ -4463,10 +4467,10 @@ const rkText = r => [r.bp && `BP ${r.bp}`, r.hr && `HR ${r.hr}`, r.o2 && `O2 ${r
 function rkHTML(){
   const P = S.prn; if (!P) return '';
   const row = (r, i) => `<div class="prnrow"><b class="prnmed">Recheck ${i + 1}</b>
-    <input class="fld" data-rk="${i}|bp" value="${esc(r.bp || '')}" placeholder="BP 120/80" inputmode="numeric" aria-label="Recheck ${i + 1} BP">
+    ${bpQuick(`data-rk="${i}|bp"`, r.bp, `Recheck ${i + 1} BP`)}
     <input class="fld rkn" type="number" min="0" data-rk="${i}|hr" value="${esc(r.hr || '')}" placeholder="Pulse" aria-label="Recheck ${i + 1} pulse">
     <input class="fld rkn" type="number" min="0" max="100" data-rk="${i}|o2" value="${esc(r.o2 || '')}" placeholder="O2 %" aria-label="Recheck ${i + 1} O2">
-    <input class="fld" type="time" data-rk="${i}|at" value="${esc(r.at || '')}" aria-label="Recheck ${i + 1} time">
+    ${timeQuick(`data-rk="${i}|at"`, r.at, null, `Recheck ${i + 1} time`)}
     <input class="fld grow" data-rk="${i}|why" value="${esc(r.why || '')}" placeholder="Why (e.g. BP too high)" aria-label="Recheck ${i + 1} reason">
     <button class="linkbtn" data-act="rkDel" data-i="${i}" aria-label="Remove recheck ${i + 1}">Remove</button></div>`;
   return `<div class="prnbox"><div class="prnadd"><button class="btn sm" data-act="rkAdd">+ Recheck vitals</button></div>${P.rk.map(row).join('')}</div>`;
@@ -4847,12 +4851,12 @@ function visitRowHTML(i){
 function openVit(key, w){
   const x = (visitGet(key)?.vit || {})[w] || {}; const it = S.A.find(a => a.key === key); const l = VIT().find(y => y[0] === w)[1];
   openModal(`<h2>${esc(l)} vitals</h2><div class="small muted">${esc(nm(it?.mrn))} · ${fmtT(it?.time)} appointment · also shown in the Tx report</div>
-    <div class="form2" style="margin-top:8px"><div><label class="lbl" for="vtBp">BP</label><input id="vtBp" class="fld" value="${esc(x.bp || '')}" placeholder="120/80" inputmode="numeric" autocomplete="off"></div>
+    <div class="form2" style="margin-top:8px"><div><label class="lbl" for="vtBp">BP</label>${bpQuick('id="vtBp"', x.bp, 'BP')}</div>
     <div><label class="lbl" for="vtHr">Pulse (BPM)</label><input id="vtHr" class="fld" type="number" min="0" value="${esc(x.hr || '')}"></div>
     <div><label class="lbl" for="vtO2">O2 sat (%)</label><input id="vtO2" class="fld" type="number" min="0" max="100" value="${esc(x.o2 || '')}"></div>
-    <div><label class="lbl" for="vtAt">Time</label><input id="vtAt" class="fld" type="time" value="${hhmm(x.at ?? nowMin())}"></div></div>
+    <div><label class="lbl" for="vtAt">Time</label>${timeQuick('id="vtAt"', hhmm(x.at ?? nowMin()), null, 'Time')}</div></div>
     <div class="row" style="margin-top:12px;justify-content:flex-end">${x.bp || x.hr || x.o2 ? `<button class="btn ghost" data-act="vitClear" data-k="${esc(key)}" data-w="${w}">Clear</button><span class="grow"></span>` : ''}<button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="vitSave" data-k="${esc(key)}" data-w="${w}">Save</button></div>`);
-  setTimeout(() => $('#vtBp')?.focus(), 30);
+  setTimeout(() => qFocus('vtBp'), 30);
 }
 async function vitSave(key, w, x){
   const v = visitGet(key) || {}; const vit = { ...(v.vit || {}) };
@@ -4863,15 +4867,15 @@ function openStart(key){
   const v = visitGet(key) || {}; const it = S.A.find(a => a.key === key); const x = (v.vit || {}).init || {};
   const sg = !String(v.bay ?? '').trim() ? baySuggest().get(key) : null;
   openModal(`<h2>Room time + Initial vitals</h2><div class="small muted">${esc(nm(it?.mrn))} · ${fmtT(it?.time)} appointment</div>
-    <div class="form2" style="margin-top:8px"><div><label class="lbl" for="vsT">Room time</label><input id="vsT" class="fld" type="time" value="${hhmm(v.start ?? nowMin())}"></div>
+    <div class="form2" style="margin-top:8px"><div><label class="lbl" for="vsT">Room time</label>${timeQuick('id="vsT"', hhmm(v.start ?? nowMin()), it?.time, 'Room time')}</div>
     <div><label class="lbl" for="vsB">Bay #</label><div class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><input id="vsB" class="fld" value="${esc(v.bay || '')}" placeholder="${sg ? 'Suggested: ' + esc(sg.bay) : 'Required'}" autocomplete="off" style="max-width:120px"><label class="opt" title="Bay not known yet: set it within ${BAY_TBD_MIN} min of rooming"><input type="checkbox" id="vsTbd" ${v.bayTbd && !v.bay ? 'checked' : ''}> TBD</label></div>${sg ? `<div class="small muted">Suggested Bay ${esc(sg.bay)}${sg.usual ? ' (their usual)' : ' (free)'} <button class="linkbtn" data-act="bayUse" data-v="${esc(sg.bay)}">Use it</button></div>` : ''}</div>
-    <div><label class="lbl" for="vtBp">Initial BP</label><input id="vtBp" class="fld" value="${esc(x.bp || '')}" placeholder="120/80" inputmode="numeric" autocomplete="off"></div>
+    <div><label class="lbl" for="vtBp">Initial BP</label>${bpQuick('id="vtBp"', x.bp, 'BP')}</div>
     <div><label class="lbl" for="vtHr">Pulse (BPM)</label><input id="vtHr" class="fld" type="number" min="0" value="${esc(x.hr || '')}"></div>
     <div><label class="lbl" for="vtO2">O2 sat (%)</label><input id="vtO2" class="fld" type="number" min="0" max="100" value="${esc(x.o2 || '')}"></div></div>
     <div class="lbl" style="margin-top:10px">PRN administered <span class="muted">(optional)</span></div><div id="prnBox">${(prnStart(key), prnHTML())}</div>
     <div class="small muted" style="margin-top:8px">Initial vitals are timed at the room time. The ${esc(CFG.vitalsMin)}-min vitals run from the dose time (saved when you Administer), then final vitals ${esc(CFG.disAfter)} min later (change in Settings).</div>
     <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="vStartSave" data-k="${esc(key)}">Save</button></div>`);
-  setTimeout(() => $('#vtBp')?.focus(), 30);
+  setTimeout(() => qFocus('vtBp'), 30);
 }
 // Card › edit: move the visit to another clinician and/or time (kept in the tracker, not NextGen), fix room / discharge times.
 function openVisitEdit(key){
@@ -5084,7 +5088,7 @@ function openCheckout(key){
     <div class="cocols"><div class="coform">
       <div class="small" style="font-weight:800;margin-top:6px">Vitals <span class="muted" style="font-weight:500">(same as the card)</span></div>
       <div class="vitgrid small"><span></span><b>BP</b><b>Pulse</b><b>O2 %</b><b>Time</b>${VIT().map(([w, l]) => { const x = S.co.vit[w] || {}; const due = w === 'init' ? (v.start ?? it?.time) : obsAt(v) != null ? (w === 'mid' ? v40At(v) : disAt(obsAt(v))) : null;
-        return `<span class="vh">${esc(l)}${due != null ? ` <span class="muted">due ${fmtT(due)}</span>` : ''}</span><input class="fld" data-cv="${w}|bp" value="${esc(x.bp || '')}" placeholder="120/80" aria-label="${esc(l)} BP"><input class="fld" type="number" min="0" data-cv="${w}|hr" value="${esc(x.hr || '')}" aria-label="${esc(l)} pulse"><input class="fld" type="number" min="0" max="100" data-cv="${w}|o2" value="${esc(x.o2 || '')}" aria-label="${esc(l)} O2"><input class="fld" type="time" data-cv="${w}|at" value="${x.at != null && x.at !== '' ? hhmm(+x.at) : ''}" aria-label="${esc(l)} time">`; }).join('')}</div>
+        return `<span class="vh">${esc(l)}${due != null ? ` <span class="muted">due ${fmtT(due)}</span>` : ''}</span>${bpQuick(`data-cv="${w}|bp"`, x.bp, l + ' BP')}<input class="fld" type="number" min="0" data-cv="${w}|hr" value="${esc(x.hr || '')}" aria-label="${esc(l)} pulse"><input class="fld" type="number" min="0" max="100" data-cv="${w}|o2" value="${esc(x.o2 || '')}" aria-label="${esc(l)} O2"><input class="fld" type="time" data-cv="${w}|at" value="${x.at != null && x.at !== '' ? hhmm(+x.at) : ''}" aria-label="${esc(l)} time">`; }).join('')}</div>
       ${(v.rechk || []).length ? `<div class="small" style="margin-top:6px"><b>Rechecks:</b> ${v.rechk.map(x => `${fmtT(fromHHMM(x.at))} ${esc(rkText(x))}${x.why ? ' (' + esc(x.why) + ')' : ''}`).join('; ')} <span class="muted">· edit with Recheck vitals / PRN on the visit</span></div>` : ''}
       <div class="small" style="font-weight:800;margin-top:12px">Patient form <span class="muted" style="font-weight:500">(same order as the paper form)</span></div>
       ${radio('self', [['self', 'Pt self-answered'], ['staff', 'Staff assisted']])}
@@ -5273,7 +5277,7 @@ function openAdmin(key){
   }
   const pk = pc && [...S.K, ...testKitsToday()].find(k => k.id === pc.kit && !k.administered);   // the provider's confirmed kit and time come first
   const kit = pk || it.pulledKit || it.suggest || null;
-  S.adm = { key, kitId: kit?.id || null, mg: it.inf.mg || kit?.recv || 84, tech: CFG.me, sup: CFG.sup, at: hhmm(pc ? pc.at : nowMin()), msg: null };
+  S.adm = { key, kitId: kit?.id || null, mg: it.inf.mg || kit?.recv || 84, tech: CFG.me, sup: CFG.sup, at: hhmm(pc ? pc.at : nowMin()), msg: null, focusT: true };
   renderAdmin();
 }
 function renderAdmin(){
@@ -5292,8 +5296,11 @@ function renderAdmin(){
   const pc = visitGet(it.a.key)?.pc;
   if (pc && k && !String(k.serial || '').toUpperCase().endsWith(pc.sn)) warns.push(`The provider confirmed kit …${esc(pc.sn)}; this kit ends in …${esc(String(k.serial || '').slice(-4))}.`);
   if (!S.adm.tech) probs.push('Enter the treating technician.');
-  if (!S.adm.sup) probs.push('Enter the supervising physician.');
+  if (!S.adm.sup) probs.push('Enter who is providing on-site supervision.');
   if (fromHHMM(S.adm.at) == null) probs.push('Enter the time the dose was administered.');
+  const far = admFar(it), farHTML = far && S.adm.farOk !== S.adm.at ? `<div class="msg warn">${far} <button class="btn sm" data-act="admFarOk">Yes, ${fmtT(fromHHMM(S.adm.at))} is right</button></div>` : '';
+@@@END
+
   const obj = { administeredmg: +S.adm.mg, dateadministered: { date: S.day }, treatingtechnician: S.adm.tech, supervisingphysician: S.adm.sup, ...prnTotals(visitGet(it.a.key)?.rescue) };
   if (k && !k.mrn) obj.mrn = mrnVal(it.a.mrn);
   if (k && !k.comments) obj.comments = nm(it.a.mrn);
@@ -5309,15 +5316,16 @@ function renderAdmin(){
     <div class="form2">
       <div><label class="lbl" for="admMg">Administered (mg)</label><select id="admMg" class="fld" data-adm="mg">${[56, 84, 28, 70, 14].map(v => `<option ${+S.adm.mg === v ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
       <div><label class="lbl">Date administered</label><input class="fld ro" value="${fmtD(S.day, 'full')}" readonly></div>
-      <div><label class="lbl" for="admAt">Time administered <span class="muted">(vitals timers start here)</span></label><input id="admAt" class="fld" type="time" data-adm="at" value="${esc(S.adm.at || '')}"></div>
+      <div><label class="lbl" for="admAt">Time administered <span class="muted">(vitals timers start here)</span></label>${timeQuick('id="admAt" data-adm="at"', S.adm.at, it.a.time, 'Time administered')}</div>
       <div><label class="lbl" for="admTech">Treating technician</label><input id="admTech" class="fld" data-adm="tech" list="dlTech" value="${esc(S.adm.tech)}"></div>
-      <div><label class="lbl" for="admSup">Supervising physician</label><input id="admSup" class="fld" data-adm="sup" list="dlSup" value="${esc(S.adm.sup)}"></div>
+      <div><label class="lbl" for="admSup">On-Site Supervision</label><input id="admSup" class="fld" data-adm="sup" list="dlSup" value="${esc(S.adm.sup)}"></div>
     </div>
     ${datalist('dlTech', distinct('kits', 'treatingtechnician'))}${datalist('dlSup', distinct('kits', 'supervisingphysician'))}
-    ${probs.map(p => `<div class="msg bad">${p}</div>`).join('')}${warns.map(p => `<div class="msg warn">${p}</div>`).join('')}${msgHTML(S.adm.msg)}
+    ${farHTML}${probs.map(p => `<div class="msg bad">${p}</div>`).join('')}${warns.map(p => `<div class="msg warn">${p}</div>`).join('')}${msgHTML(S.adm.msg)}
     ${k?.test ? '<div class="writes"><b>Test patient:</b> nothing is written to the workbook.</div>' : k ? `<div class="writes"><b>Will write to Inventory row ${k.r + 3}:</b>${describe('kits', out)}</div>` : ''}
-    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="admSave" ${probs.length ? 'disabled' : ''}>${fin ? 'Finish administration' : 'Record administration'}</button></div>`);
+    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="admSave" ${probs.length || farHTML ? 'disabled' : ''}>${fin ? 'Finish administration' : 'Record administration'}</button></div>`);
   if (!k) setTimeout(() => $('#admScan')?.focus(), 30);
+  else if (S.adm.focusT){ S.adm.focusT = false; setTimeout(() => qFocus('admAt'), 30); }
 }
 async function adminSave(){
   const it = todayModel(S.day).find(i => i.a.key === S.adm.key); const k = kitById(S.adm.kitId); if (!it || !k) return;
@@ -6700,8 +6708,8 @@ function openPvDose(key){
   S.pv = { key }; const b = bayLabel(visitGet(key)?.bay);
   openModal(`<h2>Confirm dose — ${esc(nm(it.a.mrn))}</h2><div class="muted small">${b ? `Bay ${esc(b)} · ` : ''}${it.inf.mg ?? '?'} mg · ${esc(PH_LABEL[it.inf.pharm] || '')}</div>
     <div class="form2"><div><label class="lbl" for="pvSn">Last 4 of the kit serial</label><input id="pvSn" class="fld mono" maxlength="4" autocomplete="off" spellcheck="false"></div>
-      <div><label class="lbl" for="pvAt">Time administered <span class="muted">(vitals timers start here)</span></label><input id="pvAt" class="fld" type="time" value="${hhmm(nowMin())}"></div></div>
-    <p class="small muted">This marks the kit administered on the Inventory, with you as supervising physician. The tech adds their name to finish it.</p>
+      <div><label class="lbl" for="pvAt">Time administered <span class="muted">(vitals timers start here)</span></label>${timeQuick('id="pvAt"', hhmm(nowMin()), it.a.time, 'Time administered')}</div></div>
+    <p class="small muted">This marks the kit administered on the Inventory, with you as on-site supervision. The tech adds their name to finish it.</p>
     <div id="pvMsg"></div>
     <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="pvSave">Confirm and log</button></div>`);
   setTimeout(() => $('#pvSn')?.focus(), 30);
@@ -8910,7 +8918,7 @@ function settingsHTML(){
   const you = `<section class="card set-you"><h3>You</h3><p class="small muted set-intro">Only yours, and only in this workbook. ${live ? `Saved on this computer and backed up in this workbook (hidden “${esc(PROF_SHEET)}” sheet), so you only enter them once.` : 'Saved on this computer only.'}</p>
     <div class="set-grid">
       ${who}
-      ${f('sSup', 'Supervising physician (default)', { list: 'dlSup2', wide: true })}
+      ${f('sSup', 'On-Site Supervision (default)', { list: 'dlSup2', wide: true })}
       <details class="set-f wide set-sig"${sigOpen ? ' open' : ''}><summary>Add a signature <span class="muted">(only if Outlook doesn’t add yours)</span></summary>
         <p class="set-hint">Emails from the tracker end with “Thank you,” and no signature, because Outlook adds yours when it’s set up there (Outlook › Settings › Signatures, then turn on adding it to new messages). If yours doesn’t show up, add it here.</p>
         ${f('sSig', 'Signature (goes after “Thank you,”)', { rows: 4, wide: true, ph: 'Your name\nTitle\nPhone' })}
@@ -9307,6 +9315,78 @@ document.addEventListener('change', async e => {
   catch (e2){ console.error(e2); toast('bad', 'Couldn’t read that file.'); }
 });
 document.addEventListener('keydown', e => { if (e.target.id === 'pkName' && e.key === 'Enter'){ e.preventDefault(); registerUser(e.target.value); } });
+// ---------- quick entry: pure (tests/quick-entry.test.js runs this block in Node) ----------
+// Times are typed as hour, then minutes (the hour moves on by itself, or Space / Enter / Tab / ":"). AM or PM is whichever lands
+// nearer the reference time (the appointment, else now); typing a or p, or clicking the AM/PM button, sets it by hand.
+const ADM_FAR_MIN = 20;   // Administer: a time further than this from the appointment needs a confirm
+function hm12(m){ return m == null ? { h: '', mm: '', pm: null } : { h: String(((Math.floor(m / 60) + 11) % 12) + 1), mm: String(m % 60).padStart(2, '0'), pm: m >= 720 }; }
+function qtResolve(h, mm, ref, pm){
+  if (!/^\d{1,2}$/.test(String(h)) || !/^\d{1,2}$/.test(String(mm))) return null;
+  h = +h; mm = +mm; if (mm > 59 || h > 23) return null;
+  if (h === 0 || h > 12) return h * 60 + mm;   // typed as a 24-hour time
+  const am = (h % 12) * 60 + mm, p = am + 720;
+  if (pm === true) return p; if (pm === false) return am;
+  return Math.abs(p - ref) < Math.abs(am - ref) ? p : am;
+}
+// BP boxes: how many digits before the cursor moves on (systolic 100-399 needs 3, 40-99 needs 2; diastolic 100+ needs 3).
+const bpDigits = (d, sys) => sys ? (/^[123]/.test(d) ? 3 : 2) : (d[0] === '1' ? 3 : 2);
+function admFarText(at, appt){
+  if (at == null || appt == null || Math.abs(at - appt) <= ADM_FAR_MIN) return '';
+  const d = at - appt; return `${fmtT(at)} is ${Math.abs(d)} min ${d > 0 ? 'after' : 'before'} the ${fmtT(appt)} appointment. Check the time administered, and that the appointment time is right.`;
+}
+// ---------- end quick entry pure ----------
+const admFar = it => admFarText(fromHHMM(S.adm?.at), it?.a?.time ?? null);
+// The widgets keep the original input (hidden) with its id and data-* attributes, so the code that reads or listens to it is unchanged.
+function timeQuick(attrs, val, ref, label){
+  const m = fromHHMM(val), t = hm12(m);
+  return `<span class="qt" data-ref="${ref ?? ''}"><input class="fld qth" inputmode="numeric" maxlength="2" value="${t.h}" placeholder="h" aria-label="${esc(label)}: hour" autocomplete="off"><span class="qsep">:</span><input class="fld qtm" inputmode="numeric" maxlength="2" value="${t.mm}" placeholder="mm" aria-label="${esc(label)}: minutes" autocomplete="off"><button type="button" class="btn ghost sm qtap" tabindex="-1" data-pm="${t.pm == null ? '' : t.pm ? 1 : 0}" title="AM or PM: set from the appointment time. Click, or type a / p, to change it.">${t.pm == null ? 'AM/PM' : t.pm ? 'PM' : 'AM'}</button><input type="hidden" ${attrs} value="${esc(val || '')}"></span>`;
+}
+function bpQuick(attrs, val, label){
+  const [s = '', d = ''] = String(val || '').split('/').map(x => x.replace(/\D/g, ''));
+  return `<span class="qbp"><input class="fld qbs" inputmode="numeric" maxlength="3" value="${esc(s)}" placeholder="120" aria-label="${esc(label)}: systolic" autocomplete="off"><span class="qsep">/</span><input class="fld qbd" inputmode="numeric" maxlength="3" value="${esc(d)}" placeholder="80" aria-label="${esc(label)}: diastolic" autocomplete="off"><input type="hidden" ${attrs} value="${esc(val || '')}"></span>`;
+}
+// A hidden time set from code: show it in the hour / minutes boxes.
+function qtShow(hid){ const box = hid.closest('.qt'); if (!box) return; const t = hm12(fromHHMM(hid.value)), ap = box.querySelector('.qtap');
+  box.querySelector('.qth').value = t.h; box.querySelector('.qtm').value = t.mm; ap.dataset.pm = t.pm == null ? '' : t.pm ? '1' : '0'; ap.textContent = t.pm == null ? 'AM/PM' : t.pm ? 'PM' : 'AM'; }
+function qFocus(id){ const h = document.getElementById(id), box = h?.closest('.qt,.qbp'), f = box ? box.querySelector('.qth,.qbs') : h; if (f){ f.focus(); f.select?.(); } }
+const qFire = (el, ...ev) => ev.forEach(t => el.dispatchEvent(new Event(t, { bubbles: true })));
+// Hour + minutes -> the hidden HH:MM (only once both are complete). Returns true if the value changed.
+function qtSync(box){
+  const h = box.querySelector('.qth'), m = box.querySelector('.qtm'), ap = box.querySelector('.qtap'), hid = box.querySelector('input[type=hidden]');
+  let val;
+  if (!h.value && !m.value) val = '';
+  else { if (m.value.length === 1) m.value = '0' + m.value;
+    const ref = box.dataset.ref === '' ? nowMin() : +box.dataset.ref, t = qtResolve(h.value, m.value, ref, ap.dataset.man ? ap.dataset.pm === '1' : null);
+    if (t == null) return false; val = hhmm(t); ap.dataset.pm = t >= 720 ? '1' : '0'; ap.textContent = t >= 720 ? 'PM' : 'AM'; }
+  if (hid.value === val) return false; hid.value = val; qFire(hid, 'input', 'change'); return true;
+}
+function bpSync(box){ const s = box.querySelector('.qbs').value, d = box.querySelector('.qbd').value, hid = box.querySelector('input[type=hidden]'), v = s || d ? `${s}/${d}` : ''; if (hid.value !== v){ hid.value = v; qFire(hid, 'input'); } }
+// Move on as Tab would. after() may redraw the dialog (Administer does), so the next field is found again by position.
+function qNext(el, after){
+  const box = el.closest('#modal') || document, list = () => [...box.querySelectorAll('input:not([type=hidden]):not([disabled]):not([readonly]),select:not([disabled]),textarea:not([disabled]),button:not([disabled]):not([tabindex="-1"])')].filter(x => x.offsetParent !== null);
+  const i = list().indexOf(el); after?.(); const n = list()[i + 1]; if (n){ n.focus(); n.select?.(); }
+}
+const Q_DIG = '.qth,.qtm,.qbs,.qbd', Q_SPACE = Q_DIG + ',input[inputmode="numeric"],input[type="number"]';
+document.addEventListener('input', e => { const el = e.target; if (!(el instanceof HTMLInputElement) || !el.matches(Q_DIG)) return;
+  const d = el.value.replace(/\D/g, ''); if (d !== el.value) el.value = d;   // digits only: no spaces, no stray characters
+  if (el.matches('.qth')){ const box = el.closest('.qt'), m = box.querySelector('.qtm');
+    if (d.length === 2 && d[0] === '1' && +d[1] > 2){ el.value = '1'; m.value = d[1]; m.focus(); m.setSelectionRange(1, 1); return; }   // "130" = 1:30
+    if (d.length >= 2 || (d.length === 1 && +d >= 2)) qNext(el, () => qtSync(box));
+    return; }
+  if (el.matches('.qtm')){ if (d.length >= 2) qNext(el, () => qtSync(el.closest('.qt'))); return; }
+  bpSync(el.closest('.qbp'));
+  if (d.length >= bpDigits(d, el.matches('.qbs'))) qNext(el);
+}, true);
+document.addEventListener('change', e => { const el = e.target; if (el instanceof HTMLInputElement && el.matches('.qth,.qtm')) qtSync(el.closest('.qt')); }, true);
+document.addEventListener('keydown', e => { const el = e.target; if (!(el instanceof HTMLInputElement) || !el.matches(Q_SPACE)) return;
+  if (el.matches('.qth,.qtm') && /^[ap]$/i.test(e.key)){ e.preventDefault(); const box = el.closest('.qt'), ap = box.querySelector('.qtap'), pm = /p/i.test(e.key);
+    ap.dataset.man = '1'; ap.dataset.pm = pm ? '1' : '0'; ap.textContent = pm ? 'PM' : 'AM'; qtSync(box); return; }
+  const go = e.key === ' ' || (e.key === 'Enter' && el.matches(Q_DIG)) || (e.key === '/' && el.matches('.qbs')) || (e.key === ':' && el.matches('.qth'));
+  if (!go) return; e.preventDefault();   // Space never types a space here: it moves on, like Tab
+  const box = el.closest('.qt'); qNext(el, box ? () => qtSync(box) : null);
+});
+document.addEventListener('click', e => { const ap = e.target.closest?.('.qtap'); if (!ap) return; e.preventDefault();
+  const pm = ap.dataset.pm !== '1'; ap.dataset.man = '1'; ap.dataset.pm = pm ? '1' : '0'; ap.textContent = pm ? 'PM' : 'AM'; qtSync(ap.closest('.qt')); });
 // Another window on this workbook (the full-screen view, or the pane behind it) picked or switched: follow it.
 window.addEventListener('storage', e => { if (!WB_KEY || WB_KEY === 'demo' || e.key !== wbStoreKey() || PROV_VIEW) return; const was = CFG.profKey || ''; CFG = loadCfg(); applySharedCfg(); applyProfiles(); if ((CFG.profKey || '') !== was && S.loaded) render(); });
 // Capture phase, so it runs before the ACT delegate: mark a Save click (see setAfterSave), forget the way back when the
@@ -9355,6 +9435,7 @@ const ACT = {
   full: () => openFull(),
   popOut: () => openFull(true),
   exitFull: () => { if (S.store.close) S.store.close(); },
+  admFarOk: () => { S.adm.farOk = S.adm.at; renderAdmin(); },
   admKit: el => { S.adm.kitId = el.dataset.id; renderAdmin(); },
   admSave: adminSave,
   patient: el => openPatient(el.dataset.m),
@@ -9572,13 +9653,13 @@ document.addEventListener('input', e => {
   if (el.dataset.prn && S.prn){ const [i, f] = el.dataset.prn.split('|'); if (S.prn.list[+i]) S.prn.list[+i][f] = el.value; }
   if (el.dataset.rk && S.prn){ const [i, f] = el.dataset.rk.split('|'); if (S.prn.rk[+i]) S.prn.rk[+i][f] = el.value; }
   if (el.id === 'coText'){ const first = S.coEdit == null; S.coEdit = el.value; coAutosave(); if (first){ const en = $('#coEditNote'); if (en) en.innerHTML = EDIT_HINT; } }
-  if (el.dataset.cv && S.co){ const [w, f] = el.dataset.cv.split('|'); const x = (S.co.vit = S.co.vit || {})[w] || (S.co.vit[w] = {}); x[f] = f === 'at' ? fromHHMM(el.value) : el.value.trim(); if (f !== 'at' && x.at == null && el.value.trim()){ x.at = nowMin(); const t = document.querySelector(`[data-cv="${w}|at"]`); if (t) t.value = hhmm(x.at); } coAutosave(); if (S.coEdit == null) coRefresh(); }
+  if (el.dataset.cv && S.co){ const [w, f] = el.dataset.cv.split('|'); const x = (S.co.vit = S.co.vit || {})[w] || (S.co.vit[w] = {}); x[f] = f === 'at' ? fromHHMM(el.value) : el.value.trim(); if (f !== 'at' && x.at == null && el.value.trim()){ x.at = nowMin(); const t = document.querySelector(`[data-cv="${w}|at"]`); if (t){ t.value = hhmm(x.at); qtShow(t); } } coAutosave(); if (S.coEdit == null) coRefresh(); }
   if ((el.dataset.co || el.dataset.rx != null) && S.co) coAutosave();
   if (el.dataset.co && S.co && (el.tagName === 'TEXTAREA' || el.type === 'number')){ S.co[el.dataset.co] = el.value; if (S.coEdit == null) coRefresh(); }
   if (el.dataset.rx != null && S.co && el.tagName === 'INPUT' && el.type !== 'time'){ S.co.rescue[+el.dataset.rx][el.dataset.rf] = el.value; if (S.coEdit == null) coRefresh(); }
   if (el.id === 'gq') S.gq = el.value;
   if (el.dataset.input){ S[el.dataset.input] = el.value; clearTimeout(S._t); S._t = setTimeout(render, 180); }
-  if (el.dataset.adm){ S.adm[el.dataset.adm] = el.value; clearTimeout(S._a); S._a = setTimeout(() => { const id = el.id, pos = el.selectionStart; renderAdmin(); const n = document.getElementById(id); if (n){ n.focus(); try { n.setSelectionRange(pos, pos); } catch {} } }, 300); }
+  if (el.dataset.adm && el.type !== 'hidden'){ S.adm[el.dataset.adm] = el.value; clearTimeout(S._a); S._a = setTimeout(() => { const id = el.id, pos = el.selectionStart; renderAdmin(); const n = document.getElementById(id); if (n){ n.focus(); try { n.setSelectionRange(pos, pos); } catch {} } }, 300); }
   if (el.dataset.disp){ S.disp[el.dataset.disp] = el.value; clearTimeout(S._d); S._d = setTimeout(() => { const id = el.id, pos = el.selectionStart; renderDispose(); const n = document.getElementById(id); if (n){ n.focus(); try { n.setSelectionRange(pos, pos); } catch {} } }, 300); }
 });
 document.addEventListener('toggle', e => { const d = e.target; if (d.dataset?.sec === 'sched' && CFG.schedOpen !== d.open){ CFG.schedOpen = d.open; saveLocal(); } if (d.dataset?.sec === 'admin') S.adminOpen = d.open; if (d.dataset?.day){ S.openDays = S.openDays || new Set(); d.open ? S.openDays.add(+d.dataset.day) : S.openDays.delete(+d.dataset.day); } if (d.dataset?.open){ S.open = S.open || {}; S.open[d.dataset.open] = d.open; } }, true);
