@@ -33,6 +33,7 @@ function nfyVitals(v){
 //   <at>Provider Name</at> GRECAR is ready in Bay 2         title: the tblNotifyTemplates row, @mention when MentionProvider is on
 //   Stage: Recheck Vitals *EMERGENCY* at or above 180/120   an emergency is flagged next to the stage, *EMERGENCY* in red
 //   BP: 142/87 HIGH (over 140/90), HR: 69, SpO2: 99%        vitals on one line; HIGH in red over 140/90, LOW in blue under 92% SpO2
+//   [PRN Zofran 4 mg ODT · 10:42 AM · by John C.]          one amber pill per PRN logged so far (e.g. at initial vitals); none, no row
 //   MADRS: DUE · auth exp 12/5 · last 10/2                 only when the tracker says the patient needs a MADRS (DUE in red)
 //   SN: 2404 | Sent By: John C.                          greyed: last four of the kit's serial number (when known), then the sender
 // Vitals that were not taken are left out. There is no Provider row; the card lands in the provider's own chat.
@@ -78,7 +79,17 @@ function nfyMadrsRuns(m){
   var tail = ' \u00b7 auth ' + (m.expired ? 'expired ' : 'exp ') + String(m.authExp || '').trim() + (String(m.last || '').trim() ? ' \u00b7 last ' + String(m.last).trim() : '');
   return [nfyRun('MADRS: '), nfyRun('DUE', { bold: true, color: NFY_FLAG_COLOR.high }), nfyRun(m.authExp ? tail : '')];
 }
-// d: { title, stage, vitals: { bp, hr, spo2, temp }, madrs, sn, sentBy }  ->  lines: the title { md }, then { runs } for the rest
+// PRN pills, or null. prn: [{ med, dose, time: '10:42 AM', by }] -> [{ text, style }]; style is a Teams container color.
+var NFY_PRN_STYLE = 'warning';   // amber
+function nfyPrnPills(prn){
+  var L = (prn || []).filter(function(r){ return r && String(r.med == null ? '' : r.med).trim(); }).map(function(r){
+    var s = function(x){ return String(x == null ? '' : x).trim(); };
+    var text = ['PRN ' + [s(r.med), s(r.dose)].filter(Boolean).join(' '), s(r.time), s(r.by) ? 'by ' + s(r.by) : ''].filter(Boolean).join(' · ');
+    return { text: text, style: NFY_PRN_STYLE };
+  });
+  return L.length ? L : null;
+}
+// d: { title, stage, vitals: { bp, hr, spo2, temp }, prn, madrs, sn, sentBy }  ->  lines: the title { md }, { pills } for PRNs, { runs } for the rest
 function nfyLines(d){
   var v = d.vitals || {}, T = NOTIFY_THRESHOLDS, out = [{ md: d.title }], stage = [];
   if (d.stage) stage.push(nfyRun('Stage: ' + (NFY_STAGE_LABEL[d.stage] || d.stage)));
@@ -88,6 +99,7 @@ function nfyLines(d){
   }
   if (stage.length) out.push({ runs: stage });
   var vr = nfyVitalsRuns(v); if (vr.length) out.push({ runs: vr });
+  var pp = nfyPrnPills(d.prn); if (pp) out.push({ pills: pp });
   var mr = nfyMadrsRuns(d.madrs); if (mr) out.push({ runs: mr });
   out[0].icon = d.icon || (nfyIsEmergencyBp(nfyParseBp(v.bp)) ? '🚨' : '🩺');   // siren / stethoscope, like the call alerts' phone
   var vf = nfyVerify(d); if (vf) out.push(vf);
@@ -117,6 +129,9 @@ function nfyCard(lines, mention){
       var tb = { type: 'TextBlock', text: nfyMd(l.verify.text), wrap: true, weight: 'Bolder', color: l.verify.given ? 'Default' : 'Warning' };
       b = { type: 'Container', style: 'emphasis', spacing: spacing, items: [tb, nfyFacts(l.verify.facts)] }; if (l.at) atBlock = tb;
     } else if (l.facts) b = { type: 'Container', spacing: spacing, items: [nfyFacts(l.facts)] };
+    else if (l.pills) b = { type: 'ColumnSet', spacing: spacing, columns: l.pills.map(function(p, j){   // Adaptive Cards 1.4 has no pill: a styled auto-width Column is the colored box
+          return { type: 'Column', width: 'auto', style: p.style, spacing: j ? 'Small' : 'None',
+                   items: [{ type: 'TextBlock', text: nfyMd(p.text), size: 'Small', weight: 'Bolder', wrap: true }] }; }) };
     else if (l.md != null) b = { type: 'TextBlock', text: (l.icon ? l.icon + ' ' : '') + l.md, wrap: true, spacing: spacing };
     else b = { type: 'RichTextBlock', inlines: l.runs, spacing: spacing };
     if (i === 0 && l.md != null){ b.weight = 'Bolder'; b.size = 'Medium'; }
@@ -138,6 +153,7 @@ function nfyHtml(lines){
   return lines.map(function(l){
     if (l.verify) return '<b>' + nfyEscHtml(l.verify.text) + '</b> ' + fx(l.verify.facts);
     if (l.facts) return fx(l.facts);
+    if (l.pills) return l.pills.map(function(p){ return '<b>' + nfyEscHtml(p.text) + '</b>'; }).join('; ');
     if (l.md == null) return l.runs.map(function(r){ var t = nfyEscHtml(r.text); return r.weight === 'Bolder' ? '<b>' + t + '</b>' : t; }).join('');
     // markdown title: escaped characters (\* \_ \\) are set aside first so they never count as bold markers
     return nfyEscHtml(l.md)
@@ -278,7 +294,7 @@ async function sendToProviderChat(data){
 
   var now = new Date();
   var title = nfyRender(tpl, Object.assign({ time: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }, data, { vitals: vitalsText, reasons: (data.reasons || []).join('; ') }));
-  var lines = nfyLines({ title: title, stage: data.stage, vitals: typeof data.vitals === 'object' ? data.vitals : {}, madrs: data.madrs, sn: data.sn, kit: data.kit, sentBy: data.sentBy });
+  var lines = nfyLines({ title: title, stage: data.stage, vitals: typeof data.vitals === 'object' ? data.vitals : {}, prn: data.prn, madrs: data.madrs, sn: data.sn, kit: data.kit, sentBy: data.sentBy });
   var mention = nfyMention(s, route, data.provider);
   var payload = { event: 'vitals', chats: route.chats, card: nfyCard(lines, mention), message: nfyHtml(lines), mentionId: mention ? mention.id : '',
                   level: level, stage: data.stage || '', patient: data.patient || '', bay: String(data.bay || ''), clinic: data.clinic || '', sn: String(data.sn || ''),

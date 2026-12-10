@@ -6,7 +6,7 @@
 <title>ESK Tracker</title>
 <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
 <script src="notify-settings.js?v=61"></script>
-<script src="notify.js?v=63"></script>
+<script src="notify.js?v=64"></script>
 <link rel="stylesheet" href="dev-updates.css?v=62">
 <script src="dev-updates.js?v=62"></script>
 <style>
@@ -4494,7 +4494,7 @@ function prnHTML(){
 const prnDraw = () => { const b = $('#prnBox'); if (b) b.innerHTML = prnHTML(); const r = $('#rkBox'); if (r) r.innerHTML = rkHTML(); };
 // Clean list, or null (with S.prn.msg set) when a row is missing its dose or time.
 function prnClean(){
-  const L = (S.prn?.list || []).map(r => ({ med: String(r.med || '').trim(), dose: String(r.dose || '').trim(), time: r.time || '', reason: String(r.reason || '').trim(), ...(r.ord ? { ord: r.ord } : {}) })).filter(r => r.med || r.dose || r.reason);
+  const L = (S.prn?.list || []).map(r => ({ med: String(r.med || '').trim(), dose: String(r.dose || '').trim(), time: r.time || '', reason: String(r.reason || '').trim(), by: r.by || CFG.me || '', ...(r.ord ? { ord: r.ord } : {}) })).filter(r => r.med || r.dose || r.reason);   // by = who administered it (first saver keeps it)
   const bad = L.find(r => !r.med || !r.dose || !fromHHMM(r.time)); if (bad){ S.prn.msg = `Add the ${!bad.med ? 'medication name' : !bad.dose ? 'dose / route' : 'time administered'} for ${esc(bad.med || 'the PRN')}, or remove it.`; prnDraw(); return null; }
   const noMg = L.find(r => prnTracked(r.med) && prnMg(r.dose) == null); if (noMg){ S.prn.msg = `Enter the ${esc(noMg.med)} dose in mg (e.g. 4 mg ODT), so the total goes on the Inventory.`; prnDraw(); return null; }
   return L;
@@ -4591,7 +4591,8 @@ function nfyMadrs(p){ return needsMadrs(p) ? { authExp: fmtD(p.authExp), expired
 function nfyData(key, stage, x){
   const a = S.A.find(y => y.key === key), v = visitGet(key) || {}; if (!a) return null;
   return { madrs: a.test ? null : nfyMadrs(S.byMrn.get(a.mrn)), provider: canonProv(a.rendering || S.byMrn.get(a.mrn)?.provider || ''), patient: a.test ? 'TEST-' + a.mrn : lasfirOf(nm(a.mrn)), bay: bayLabel(v.bay), clinic: CFG.clinic || '', sentBy: CFG.me || '', sn: nfyKitSn(a, v), kit: nfyKit(a, v),
-    vitals: { bp: x.bp || '', hr: x.hr || '', spo2: x.o2 ? x.o2 + '%' : '' }, visit: { vitalsCount: 1, adminTime: null }, stage };
+    vitals: { bp: x.bp || '', hr: x.hr || '', spo2: x.o2 ? x.o2 + '%' : '' }, visit: { vitalsCount: 1, adminTime: null }, stage,
+    prn: (v.rescue || []).filter(r => r.med).map(r => ({ med: r.med, dose: r.dose || '', time: fmtT(fromHHMM(r.time)), by: r.by || '' })) };   // PRNs logged so far: a pill each on the card
 }
 async function nfyOnSaved(key, stage, x){
   if (typeof onVitalsSaved !== 'function') return;
@@ -4673,7 +4674,7 @@ function vlogEvents(p, c){
   R.forEach((x, i) => { if (J(x) !== J(P[i])) add('Vitals recheck', { time: x.at || '', bp: x.bp || '', hr: x.hr || '', o2: x.o2 || '', detail: x.why || '', by: x.by || '' }); });
   if (P.length > R.length) add('Recheck removed', { detail: `${P.length - R.length} removed` });
   const PX = p.rescue || [], RX = c.rescue || [];
-  RX.forEach((x, i) => { if (J(x) !== J(PX[i])) add('PRN', { time: x.time || '', detail: [x.med, x.dose, x.reason && `(${x.reason})`].filter(Boolean).join(' ') }); });
+  RX.forEach((x, i) => { if (J(x) !== J(PX[i])) add('PRN', { time: x.time || '', detail: [x.med, x.dose, x.reason && `(${x.reason})`].filter(Boolean).join(' '), by: x.by || '' }); });
   if (PX.length > RX.length) add('PRN removed', { detail: `${PX.length - RX.length} removed` });
   if (J(p.out) !== J(c.out)) add(c.out ? 'Discharged' : 'Discharge undone', { time: hhmm(c.out?.at), by: c.out?.by || '' });
   if (J(p.mv) !== J(c.mv)) add(c.mv ? 'Moved' : 'Move undone', { time: hhmm(c.mv?.time), detail: c.mv?.prov || '', by: c.mv?.by || '' });
@@ -4872,7 +4873,7 @@ function openStart(key){
     <div><label class="lbl" for="vtBp">Initial BP</label>${bpQuick('id="vtBp"', x.bp, 'BP')}</div>
     <div><label class="lbl" for="vtHr">Pulse (BPM)</label><input id="vtHr" class="fld" type="number" min="0" value="${esc(x.hr || '')}"></div>
     <div><label class="lbl" for="vtO2">O2 sat (%)</label><input id="vtO2" class="fld" type="number" min="0" max="100" value="${esc(x.o2 || '')}"></div></div>
-    <div class="lbl" style="margin-top:10px">PRN administered <span class="muted">(optional)</span></div><div id="prnBox">${(prnStart(key), prnHTML())}</div>
+    <div class="lbl" style="margin-top:10px">PRN administered <span class="muted">(optional; shows on the provider’s Teams card)</span></div><div id="prnBox">${(prnStart(key), prnHTML())}</div>
     <div class="small muted" style="margin-top:8px">Initial vitals are timed at the room time. The ${esc(CFG.vitalsMin)}-min vitals run from the dose time (saved when you Administer), then final vitals ${esc(CFG.disAfter)} min later (change in Settings).</div>
     <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="vStartSave" data-k="${esc(key)}">Save</button></div>`);
   setTimeout(() => qFocus('vtBp'), 30);
@@ -9484,7 +9485,7 @@ const ACT = {
   provEmailFill: () => provEmailFill(),
   alertsOpen: () => S.mode === 'dialog' && S.alertsOn && !alertsWinOk() ? toast('ok', 'The alerts window is connected through the panel behind this view.') : openAlerts(),
   vitTest: async () => { const s = $('#sVitS')?.value || CFG.vitSound; if (alertsWinOk()){ sendAlert({ title: 'Final vitals due · test', body: 'Bay 1', tag: 'esk-test', sound: s }); return toast('ok', 'Test sent to the alerts window.'); } playSound(s); await askNotify(true); render(); if (notifyPerm() === 'granted') try { new Notification('Final vitals due · test', { body: 'Bay 1', tag: 'esk-test', icon: 'assets/icon-80.png' }); } catch {} if (SOUNDS.includes(s) && !(await findSound(s))) toast('warn', `No ${esc(s)} sound file found yet, so the built-in chime played.`); },
-  rxAdd: el => { coAutosave(); S.co.rescue.push({ med: el.dataset.m, dose: '', time: hhmm(nowMin()), reason: '' }); $('#coRx').innerHTML = S.coRescueHTML(); coRefresh(); },
+  rxAdd: el => { coAutosave(); S.co.rescue.push({ med: el.dataset.m, dose: '', time: hhmm(nowMin()), reason: '', by: CFG.me || '' }); $('#coRx').innerHTML = S.coRescueHTML(); coRefresh(); },
   rxDel: el => { coAutosave(); S.co.rescue.splice(+el.dataset.i, 1); $('#coRx').innerHTML = S.coRescueHTML(); coRefresh(); },
   coReset: () => { S.coEdit = null; coRefresh(); },
   coSave: async () => { clearTimeout(S._coT); await coPersist(false); const el = $('#coSaved'); if (el) el.textContent = 'Draft saved ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); toast('ok', 'Draft saved — not checked out.'); },

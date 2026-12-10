@@ -156,5 +156,15 @@ let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('ok', na
     const log = await C.readNotifyLogSince('2000'); assert(log.some(x => x.stage === 'cancel' && /No ride/.test(x.vitals)), 'log row for ESK Bays');
     assert(/No group chat set/.test((await C.sendVisitNotice({ ...base, provider: 'Dr Z', kind: 'late' })).reason));
   });
+  await t('PRN at initial vitals: one amber pill per PRN after the vitals line, in the HTML twin too; none, no row', async () => {
+    await C.onVitalsSaved({ ...base, stage: 'initial', vitals: { bp: '120/80' }, prn: [{ med: 'Zofran', dose: '4 mg ODT', time: '10:42 AM', by: 'Tech T' }, { med: 'Nifedipine', dose: '10 mg', time: '10:50 AM', by: '' }, { med: '', dose: 'x' }] });
+    const b = posts.at(-1).body; const row = b.card.body[3];
+    assert.strictEqual(row.type, 'ColumnSet'); assert.strictEqual(row.separator, true); assert.strictEqual(row.columns.length, 2, 'blank med skipped');
+    assert.deepStrictEqual(row.columns.map(c => [c.style, c.width, c.items[0].text]), [['warning', 'auto', 'PRN Zofran 4 mg ODT · 10:42 AM · by Tech T'], ['warning', 'auto', 'PRN Nifedipine 10 mg · 10:50 AM']]);
+    assert.strictEqual(b.card.body[2].inlines.map(r => r.text).join(''), 'BP: 120/80', 'pills come after the vitals');
+    assert(/BP: 120\/80<br><b>PRN Zofran 4 mg ODT · 10:42 AM · by Tech T<\/b>; <b>PRN Nifedipine 10 mg · 10:50 AM<\/b><br><b>Please verify/.test(b.message), b.message);
+    await C.onVitalsSaved({ ...base, stage: 'initial', vitals: { bp: '120/80' }, prn: [] });
+    assert(!posts.at(-1).body.card.body.some(x => x.type === 'ColumnSet'));
+  });
   console.log(n + ' passed');
 })().catch(e => { console.error(e); process.exit(1); });

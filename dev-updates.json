@@ -39,6 +39,14 @@
       ]
     },
     {
+      "id": "2026-12-10-prn-teams-card",
+      "date": "2026-12-10",
+      "bullets": [
+        "New: PRNs you log at Room time + Initial vitals now show on the provider’s Teams card as an amber pill: medication, dose, time and who administered it.",
+        "Changed: Each PRN now records who administered it (the person picked for today)."
+      ]
+    },
+    {
       "id": "2026-12-08-meds-schedule-audit",
       "date": "2026-12-08",
       "bullets": [
