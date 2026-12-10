@@ -1,6 +1,15 @@
 {
   "updates": [
     {
+      "id": "2026-12-10-dose-below-protocol",
+      "date": "2026-12-10",
+      "bullets": [
+        "New: When a patient gets less than their protocol dose two visits in a row, the tracker asks to update their Protocol mg to the dose they most recently received. It asks right after you record the second dose, and shows on Today, the patient’s to-dos and Schedule › Admin to-do.",
+        "New: Update Protocol mg writes the new dose to the Master Patient Tracker and flags New protocol and consent needed until the protocol is renewed. Change the order in NextGen too.",
+        "New: Keep current dose leaves the tracker as is. It asks again after the next visit below the protocol dose."
+      ]
+    },
+    {
       "id": "2026-12-08-meds-schedule-audit",
       "date": "2026-12-08",
       "bullets": [
