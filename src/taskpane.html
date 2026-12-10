@@ -5354,7 +5354,6 @@ function renderAdmin(){
   if (!S.adm.sup) probs.push('Enter who is providing on-site supervision.');
   if (fromHHMM(S.adm.at) == null) probs.push('Enter the time the dose was administered.');
   const far = admFar(it), farHTML = far && S.adm.farOk !== S.adm.at ? `<div class="msg warn">${far} <button class="btn sm" data-act="admFarOk">Yes, ${fmtT(fromHHMM(S.adm.at))} is right</button></div>` : '';
-@@@END
 
   const obj = { administeredmg: +S.adm.mg, dateadministered: { date: S.day }, treatingtechnician: S.adm.tech, supervisingphysician: S.adm.sup, ...prnTotals(visitGet(it.a.key)?.rescue) };
   if (k && !k.mrn) obj.mrn = mrnVal(it.a.mrn);
