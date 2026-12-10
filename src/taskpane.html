@@ -6,7 +6,7 @@
 <title>ESK Tracker</title>
 <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
 <script src="notify-settings.js?v=61"></script>
-<script src="notify.js?v=63"></script>
+<script src="notify.js?v=64"></script>
 <link rel="stylesheet" href="dev-updates.css?v=62">
 <script src="dev-updates.js?v=62"></script>
 <style>
@@ -763,6 +763,14 @@ button.doc{cursor:pointer} button.doc:hover{background:color-mix(in srgb,var(--s
 .pg-today .tside .facts{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
 .pg-today .tside .facts>div{display:grid;grid-template-columns:minmax(0,1fr);gap:2px}
 .pg-today .tside .facts dt{font-size:13px}
+.ckbox{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;display:grid;gap:4px}
+.ckbox.open{border-color:var(--bad);background:var(--bad-soft)}
+.ckhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ckpill{display:inline-block;border-radius:999px;padding:2px 10px;font-weight:700;font-size:12.5px;background:var(--ok-soft);color:var(--ok)}
+.ckpill.warn{background:var(--warn-soft);color:var(--warn)}.ckpill.bad{background:var(--bad);color:var(--bad-ink)}.ckpill.muted{background:var(--surface2);color:var(--muted)}
+.cklist{list-style:none;margin:2px 0 0;padding:0;display:grid;gap:4px}
+.cklist li{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.cklist .ckn{flex:1 1 220px}
 .pg-today .tact{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:16px}
 .tkit{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 0}
 .tkit .btn.inline{padding:3px 9px;border:1px solid var(--line);border-radius:8px;text-decoration:none;font-family:inherit;line-height:1.3}
@@ -1402,6 +1410,59 @@ function benLine(o){
 }
 // ---------- Sohar benefits: end of the Node-tested block ----------
 
+// ---------- Luma check-in: pure (no Excel calls; tests/luma-checkin.test.js runs this block in Node) ----------
+// A job on Brendan's PC reads today's ESK visits' Luma checklists every 15 min into "ESK Luma Check-in.json" (contract
+// esk-luma-checkin v1: { generatedAt, date, rows: [{ appt, per, lasfir, date, time, status, copayCents, paidCents,
+// lists: [{ name, status, items: [{ n, s }] }] }] }). The "ESK Luma Check-in feed" flow hands it back when the add-in POSTs
+// {"tracker":"ESK","feed":"luma-checkin"}. The rules live here: which items are copay / measures / consent & forms, and what
+// shows before the patient is roomed (status only) versus once they're in the chair (in-clinic tasks, done before discharge).
+const LUMA_URL_KEY = 'LumaCheckinUrl';
+const LUMA_EVERY_MS = 10 * 60000, LUMA_STALE_MS = 45 * 60000;
+const LUMA_DONE = /^(completed|complete|done|submitted)$/i;
+const LUMA_GROUPS = [['copay', 'Copay', /pay link|pay form|luma pay|payment|card on file|financial agreement/i],
+  ['measures', 'Measures', /phq|gad|cross-cutting|madrs|pcl|bocs|measure/i], ['forms', 'Consent & forms', /./]];
+const lumaGroup = n => (LUMA_GROUPS.find(g => g[2].test(String(n || ''))) || LUMA_GROUPS[2])[0];
+const lumaMoney = c => c == null || c === '' || !isFinite(+c) ? '' : '$' + (Math.round(+c) / 100).toFixed(2).replace(/\.00$/, '');
+// Feed text (raw JSON, or JSON with it in body) -> the file object, or null if it isn't the check-in file.
+function lumaParse(text){
+  let j = text; if (typeof j === 'string'){ try { j = JSON.parse(j); } catch { return null; } }
+  if (j && typeof j.body === 'string') return lumaParse(j.body);
+  if (j && j.body && typeof j.body === 'object' && Array.isArray(j.body.rows)) j = j.body;
+  return j && Array.isArray(j.rows) && /^esk-luma-checkin v1\b/.test(String(j.contract || '')) ? j : null;
+}
+// Map "<MRN digits>|YYYY-MM-DD" -> row, only for this tracker's MRNs (Luma MRN = NextGen Per Nbr = tracker MRN).
+function lumaIndex(j, mrns){
+  const keep = new Set([...(mrns || [])].map(eligKey).filter(Boolean)), m = new Map();
+  for (const r of j?.rows || []){ const k = eligKey(r.per); if (!k || !keep.has(k)) continue; const key = k + '|' + r.date; if (!m.has(key)) m.set(key, r); }
+  return m;
+}
+// One visit's check-in: every item once, its group, done in Luma or ticked in clinic (v.ck: copay is one tick for the group).
+// phase: 'pre' = not roomed yet (status only), 'clinic' = roomed, 'post' = discharged.
+function lumaState(row, v){
+  const raw = (row?.lists || []).flatMap(l => l.items || []); if (!raw.length) return null;
+  const ck = v?.ck || {}, seen = new Set(), items = [];
+  for (const it of raw){ const n = String(it.n || '').trim(); if (!n || seen.has(n)) continue; seen.add(n);
+    const g = lumaGroup(n), luma = LUMA_DONE.test(String(it.s || '')), tick = ck[g === 'copay' ? 'copay' : n] || null;
+    items.push({ n, g, luma, tick, done: luma || !!tick, s: String(it.s || '') }); }
+  const open = items.filter(x => !x.done), doneLuma = items.filter(x => x.luma).length;
+  return { items, open, total: items.length, doneLuma, lumaComplete: doneLuma === items.length, complete: !open.length,
+    started: items.some(x => x.luma || /progress/i.test(x.s)), phase: !v || v.start == null ? 'pre' : v.out ? 'post' : 'clinic',
+    copayCents: row.copayCents ?? null, paidCents: +row.paidCents || 0 };
+}
+// The pill: before rooming it's the patient's own progress; once roomed it's what staff still have to do.
+function lumaPill(s){
+  if (!s) return null;
+  if (s.phase === 'pre') return s.lumaComplete ? { tone: 'ok', text: 'Check-in complete' } : !s.started ? { tone: 'muted', text: 'Check-in not started' } : { tone: 'warn', text: `Check-in ${s.doneLuma} of ${s.total}` };
+  if (s.complete) return { tone: 'ok', text: s.lumaComplete ? 'Check-in complete' : 'Check-in finished in clinic' };
+  return { tone: 'bad', text: `Check-in: ${s.open.length} to do in clinic` };
+}
+// "Copay; Measures: PHQ-9, GAD-7; Consent & forms: Patient Information" (open items only).
+function lumaOpenText(s){
+  return LUMA_GROUPS.map(([g, h]) => { const L = (s?.open || []).filter(x => x.g === g); return !L.length ? '' : g === 'copay' ? h : `${h}: ${L.map(x => x.n).join(', ')}`; }).filter(Boolean).join('; ');
+}
+// Provider's Teams card: one line while anything is open.
+const lumaTeams = s => !s || s.complete ? '' : `${s.doneLuma} of ${s.total} done · open: ${s.open.map(x => x.n).join(', ')}`;
+// ---------- end Luma check-in pure ----------
 // ---------- Eligibility feed: pure (no Excel calls; tests/elig-feed.test.js runs this block in Node) ----------
 // The 7 AM rotation publishes Eligibility History.csv (one row per Sohar pull, newest first; contract: eligibility-check FEED.md v1).
 // A Power Automate flow hands it back as text when the add-in POSTs {"tracker":"ESK"}. Rows for this tracker's MRNs go on the hidden
@@ -4524,7 +4585,8 @@ function nfyKit(a, v){
 function nfyMadrs(p){ return needsMadrs(p) ? { authExp: fmtD(p.authExp), expired: p.authExp < todaySerial(), last: p.lastMadrs ? fmtD(p.lastMadrs) : '' } : null; }
 function nfyData(key, stage, x){
   const a = S.A.find(y => y.key === key), v = visitGet(key) || {}; if (!a) return null;
-  return { madrs: a.test ? null : nfyMadrs(S.byMrn.get(a.mrn)), provider: canonProv(a.rendering || S.byMrn.get(a.mrn)?.provider || ''), patient: a.test ? 'TEST-' + a.mrn : lasfirOf(nm(a.mrn)), bay: bayLabel(v.bay), clinic: CFG.clinic || '', sentBy: CFG.me || '', sn: nfyKitSn(a, v), kit: nfyKit(a, v),
+  const ci = typeof lumaFor === 'function' && !a.test ? todayModel(todaySerial()).find(y => y.a.key === key) : null;
+  return { luma: ci ? lumaTeams(lumaFor(ci)) : '', madrs: a.test ? null : nfyMadrs(S.byMrn.get(a.mrn)), provider: canonProv(a.rendering || S.byMrn.get(a.mrn)?.provider || ''), patient: a.test ? 'TEST-' + a.mrn : lasfirOf(nm(a.mrn)), bay: bayLabel(v.bay), clinic: CFG.clinic || '', sentBy: CFG.me || '', sn: nfyKitSn(a, v), kit: nfyKit(a, v),
     vitals: { bp: x.bp || '', hr: x.hr || '', spo2: x.o2 ? x.o2 + '%' : '' }, visit: { vitalsCount: 1, adminTime: null }, stage };
 }
 async function nfyOnSaved(key, stage, x){
@@ -4918,7 +4980,79 @@ function coLeaveHTML(){
   for (const [t, l] of docItems(i)) if (!d[t] && t !== 'tx') L.push(`${esc(l)} not ticked`);
   for (const x of todosFor(i.a.key)) if (!x.done) L.push(`To-do: ${esc(x.t || x.text || '')}`);
   if (prnPend(visitGet(i.a.key)).length) L.push('PRN ordered but not logged');
-  return L.length ? `<div class="msg warn"><b>Before they leave:</b><ul style="margin:4px 0 0;padding-left:18px">${L.map(x => `<li>${x}</li>`).join('')}</ul></div>` : '';
+  return (L.length ? `<div class="msg warn"><b>Before they leave:</b><ul style="margin:4px 0 0;padding-left:18px">${L.map(x => `<li>${x}</li>`).join('')}</ul></div>` : '')
+    + `<div id="coLuma">${lumaOpenFor(i) ? lumaHTML(i) : ''}</div>`;
+}
+// ---------- Luma check-in: the feed in the workbook, the pill and the in-clinic tasks ----------
+// The pane pulls the feed (lumaPull) and saves this tracker's rows as the shared eskLuma setting, so full screen and ESK Bays see them.
+function lumaIdx(){
+  const d = S.lumaDoc; if (!d || !Array.isArray(d.rows)) return null;
+  if (S._lumaIdx?.d !== d) S._lumaIdx = { d, m: lumaIndex(d, d.rows.map(r => r.per)) };
+  return S._lumaIdx.m;
+}
+const lumaFor = i => { const m = lumaIdx(); return m && i?.a ? lumaState(m.get(eligKey(i.a.mrn) + '|' + isoOf(todaySerial())), visitGet(i.a.key)) : null; };
+const lumaOpenFor = i => { const s = lumaFor(i); return !!s && s.phase !== 'pre' && !s.complete; };
+function lumaAsOf(){
+  const at = Date.parse(S.lumaDoc?.generatedAt || ''); if (!at) return '';
+  const t = new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return Date.now() - at > LUMA_STALE_MS ? `<b class="warnText">Luma as of ${t}, not updating</b>` : `Luma as of ${t}`;
+}
+// Today card + discharge window. Not roomed: the patient's progress (they can still finish at home or in the lobby).
+// Roomed or discharged with items open: one row per group to tick off in clinic; copay is "Collected" for the group.
+function lumaHTML(i){
+  const s = lumaFor(i); if (!s) return '';
+  const p = lumaPill(s), k = esc(i.a.key), head = `<div class="ckhead"><span class="ckpill ${p.tone}">${esc(p.text)}</span><span class="small muted">${lumaAsOf()}</span></div>`;
+  if (s.phase === 'pre') return `<div class="ckbox">${head}${s.lumaComplete ? '' : `<div class="small muted">Not roomed yet, so they can still finish it in Luma. Open: ${esc(lumaOpenText(s))}. Anything left becomes a task once they’re roomed.</div>`}</div>`;
+  if (s.complete && !s.items.some(x => x.tick)) return `<div class="ckbox">${head}</div>`;
+  const ck = visitGet(i.a.key)?.ck || {};
+  const done = (t, n) => `<span class="okText">✓ ${esc(t.by || '')} ${fmtT(t.at)}</span> <button class="linkbtn" data-act="ckUndo" data-k="${k}" data-n="${esc(n)}">Undo</button>`;
+  const btn = (n, lab) => `<button class="btn sm" data-act="ckTick" data-k="${k}" data-n="${esc(n)}">${lab}</button>`;
+  const ben = benOf(i.a.mrn), money = [s.copayCents != null ? 'Luma copay ' + lumaMoney(s.copayCents) : '', s.paidCents ? 'paid ' + lumaMoney(s.paidCents) : '',
+    ben?.deductibleremaining ? 'Ded left ' + ben.deductibleremaining : '', ben?.oopremaining ? 'OOP left ' + ben.oopremaining : ''].filter(Boolean).join(' · ');
+  const rows = LUMA_GROUPS.map(([g, h]) => { const L = s.items.filter(x => x.g === g && !x.luma); if (!L.length) return '';
+    if (g === 'copay') return `<li><span class="ckn"><b>${h}</b>${money ? ` <span class="muted">· ${esc(money)}</span>` : ''}<span class="small muted"> (${esc(L.map(x => x.n).join(', '))})</span></span>${ck.copay ? done(ck.copay, 'copay') : btn('copay', 'Collected')}</li>`;
+    return L.map(x => `<li><span class="ckn"><b>${h}</b> · ${esc(x.n)}</span>${x.tick ? done(x.tick, x.n) : btn(x.n, 'Done')}</li>`).join(''); }).join('');
+  return `<div class="ckbox${s.complete ? '' : ' open'}">${head}${s.complete ? '' : '<div class="small">Not finished in Luma. Do these in clinic before discharge:</div>'}<ul class="cklist">${rows}</ul></div>`;
+}
+async function lumaTick(key, n, on){
+  const v = visitGet(key) || {}, ck = { ...(v.ck || {}) };
+  if (on) ck[n] = { at: nowMin(), by: CFG.me || '' }; else delete ck[n];
+  await visitSet(key, { ck });
+  const i = todayModel(todaySerial()).find(x => x.a.key === key), box = $('#coLuma'); if (box && i) box.innerHTML = lumaHTML(i);
+  render();
+}
+// Demo: made-up check-ins for today's demo visits (one complete, one part done, one not started), no network.
+function demoLuma(){
+  const T = todaySerial(), day = isoOf(T), L = todayModel(T).filter(i => i.a.active && !i.a.test);
+  const N = ['Patient Information', 'PHQ-9', 'GAD-7', 'Luma Pay Link'];
+  const rows = L.map((i, n) => ({ appt: 'demo' + n, per: i.a.mrn, date: day, time: '', status: 'confirmed', copayCents: n % 3 === 1 ? 4000 : 0, paidCents: 0,
+    lists: [{ name: 'Establish Patient Checklist', status: '', items: N.map((x, j) => ({ n: x, s: n % 3 === 0 ? 'completed' : n % 3 === 1 ? (j < 1 ? 'completed' : 'pending') : 'pending' })) }] }));
+  return { contract: 'esk-luma-checkin v1', generatedAt: new Date().toISOString(), date: day, rows };
+}
+async function lumaPull(auto){
+  if (S._lumaBusy || !S.store) return; S._lumaBusy = true; S._lumaAt = Date.now();
+  const fail = (msg, e) => { if (e) console.error('Luma check-in feed:', e); S.lumaErr = msg; if (!auto) toast('bad', esc(msg)); render(); };
+  try {
+    let j;
+    if (!S.store.live) j = demoLuma();
+    else {
+      let cfg; try { cfg = (await nfyCall('readNotifySettings')).config || {}; } catch (e){ return fail('Couldn’t read the Settings sheet. Try again.', e); }
+      const url = String(cfg[LUMA_URL_KEY] || '').trim();
+      if (!url || !nfyFlowOk(url)) return auto ? undefined : fail(url ? 'The saved Luma check-in URL isn’t a flow URL. An admin can paste it again in Settings.' : 'No Luma check-in URL yet. An admin adds it in Settings › Luma check-in.');
+      if (!auto) busy('Getting Luma check-in…');
+      let r; try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ tracker: 'ESK', feed: 'luma-checkin' }) }); }
+      catch (e){ return fail('Couldn’t reach the Luma check-in feed. Check you’re online, then try again.', e); }
+      if (!r.ok) return fail('The Luma check-in feed didn’t answer. Ask an admin to check the flow’s run history.', 'HTTP ' + r.status);
+      j = lumaParse(await r.text());
+      if (!j) return fail('The Luma check-in feed sent something that isn’t the check-in file. Nothing was changed.', 'unreadable answer');   // never log the content: it holds patient data
+    }
+    const keep = new Set(S.P.map(p => eligKey(p.mrn)).filter(Boolean));
+    const doc = { generatedAt: j.generatedAt, date: j.date, pulledAt: new Date().toISOString(), rows: j.rows.filter(r => keep.has(eligKey(r.per))) };
+    S.lumaDoc = doc; S.lumaErr = '';
+    if (S.store.live) await S.store.setDoc('eskLuma', doc); else S.store.setDoc?.('eskLuma', doc);
+    render();
+    if (!auto) toast('ok', `Luma check-in updated: ${doc.rows.length} visit${doc.rows.length === 1 ? '' : 's'} today.`);
+  } finally { S._lumaBusy = false; if (!auto) busy(false); }
 }
 // The visit's kit (administered, else pulled, else the suggested one): lot and serial, each a copy button for the NextGen treatment report.
 const tdKitOf = i => i?.adminKit || i?.pulledKit || i?.suggest || null;
@@ -6019,6 +6153,12 @@ function confirmClear(){ if (S._clr && Date.now() - S._clr < 4000){ S._clr = 0; 
 //   S.open                       { [id]: true|false } for every <details data-open="<id>">; a toggle listener keeps it, render() reads it back.
 const PAGES = {};
 const TICKS = [];
+// Luma check-in: the pane asks the feed every LUMA_EVERY_MS from 6 AM to 7:30 PM while today has visits that aren't done.
+TICKS.push(() => { if (S.loaded && S.store && !S.store.live && !S.lumaDoc && !S._lumaBusy && S.P?.length){ lumaPull(true); return; }   // demo: made-up check-ins once
+  if (!S.loaded || S.mode !== 'pane' || S.provView || !S.store?.live || S.store.remote || S._lumaBusy || !S.P?.length) return;
+  const t = nowMin(); if (t < 360 || t > 1170 || Date.now() - (S._lumaAt || 0) < LUMA_EVERY_MS) return;
+  if (!todayModel(todaySerial()).some(i => i.a.active && !i.a.cancelled && !visitGet(i.a.key)?.out)) return;
+  lumaPull(true); });
 TICKS.push(() => { if (S.unsaved && S.loaded && !S._writing && !formBusy()) saveVisit().catch(() => {}); });   // saveVisit failsafe: keep retrying an unsaved visit
 // Appointment list reminder (freshDue), at 4 PM: the banner appears (re-render) and a toast, once a day per panel.
 TICKS.push(() => { if (!S.loaded || S.provView || !S.store?.live || formBusy()) return; const due = freshDue(), T = todaySerial();
@@ -6082,6 +6222,7 @@ const tdLateOk = (i, v, now) => i.a.active && !i.a.cancelled && i.a.time != null
 // What's still open after discharge (empty = done): unticked checklist items, own to-dos, leftover disposal, an unlogged PRN.
 function tdFinish(i, v){
   const d = docState(i), L = docItems(i).filter(([t]) => !d[t]).map(([, l]) => l);
+  if (typeof lumaOpenFor === 'function' && lumaOpenFor(i)) L.push('Luma check-in items');
   for (const x of todosFor(i.a.key)) if (!x.done) L.push(x.t || x.text || 'to-do');
   if (leftKit(i)) L.unshift('leftover disposal');
   if (prnPend(v).length) L.push('PRN to log');
@@ -6101,6 +6242,8 @@ function tdRow(i, now, on){
     r.rank = v?.late ? 0 : lateOk ? 1 : 9; r.tone = v?.late || lateOk ? 'late' : '';
     if (v?.late) r.tags = [tag('bad', 'Late'), ...r.tags].slice(0, 2);
     r.line = a.time == null ? 'No appointment time' : i.adminKit ? `Administered, no room time · booked ${fmtT(a.time)}` : v?.late ? `Running late${v.late.eta != null ? ' · expected ' + fmtT(v.late.eta) : ''}` : tdLive({ what: 'Expected', at: a.time, kind: 'arr' });
+    const lp = typeof lumaFor === 'function' ? lumaPill(lumaFor(i)) : null;
+    if (lp) r.tags = [...r.tags, tag(lp.tone === 'muted' ? 'info' : lp.tone, lp.text.replace('Check-in ', 'Luma '))].slice(0, 2);
     return r; }
   if (!on.has(key)){ r.grp = 'done'; r.lost = true; r.at = v.start; r.line = 'Not discharged in the tracker'; return r; }
   const o = obsAt(v), mid = vitGet(key, 'mid'), fin = vitGet(key, 'fin'), d40 = o == null ? Infinity : v40At(v) - now, fd = finalDue(v);
@@ -6240,7 +6383,7 @@ function tdDetail(r){
   const flow = !a.active ? '' : v?.out && r.grp === 'fin' ? tl   // discharged but not finished: the timeline stays open until every step is done
     : v?.out ? `<details class="tfold" data-open="tl:${k}"${tdOpen('tl:' + key, false) ? ' open' : ''}><summary>Timeline</summary>${tl}</details>`
     : `${roomed ? trackHTML(key, v) : ''}${stepsHTML(i, v, pri.act)}`;
-  const left = `${tdLead(r)}${tdAlerts(i)}${pri.html || tdMedInfo(i) ? `<div class="tact">${tdMedInfo(i)}${pri.html}</div>` : ''}${flow}`;   // the one next step sits above the timeline so it stays in view
+  const left = `${tdLead(r)}${tdAlerts(i)}${pri.html || tdMedInfo(i) ? `<div class="tact">${tdMedInfo(i)}${pri.html}</div>` : ''}${a.active ? lumaHTML(i) : ''}${flow}`;   // the one next step sits above the timeline so it stays in view
   const right = a.active && roomed && !v.out && finalDue(v) ? tdLeave(r, pri)
     : `<h3>This visit</h3>${tdFacts(r)}${a.active ? actionBullets(i) + `<div class="tsec">${checklistHTML(i)}</div>` : ''}<div class="tsec"><h3>Notes</h3>${notesHTML(a)}</div>`;
   return `<section class="card tdet" aria-label="Selected visit">
@@ -8839,7 +8982,7 @@ function settingsHTML(){
       ${f('sEmDia', 'Emergency: diastolic at or above', { num: true })}
       <div class="set-hint wide">A reading past any of these alerts the provider in ESK Bays. A BP at or above the emergency limits sets off the emergency alarm for the provider and every PCT screen. Shared: one set for everyone. Set them with the medical director.</div>
     </div>
-  </section>${nfyCardHTML()}${eligCardHTML()}`
+  </section>${nfyCardHTML()}${eligCardHTML()}${lumaCardHTML()}`
     : `<section class="card set-adminwb"><h3>Workbook settings</h3><p class="small muted set-intro">Order emails, MADRS reminders, timing, vitals ranges and Teams notifications are set by the practice lead or an admin, for everyone in this workbook. Unlock <b>Admin</b> to change them.</p>
     ${openFields.length ? `<h2 class="set-sec">Not set yet</h2><p class="set-hint">The first person to save one of these sets it for everyone in this workbook.</p><div class="set-grid">${openFields.map(id => ({
       sGEmail: () => f('sGEmail', 'Genoa order email', { ph: 'pharmacy or team address' }), sCc: () => f('sCc', 'Always cc on order &amp; follow-up emails', { wide: true, ph: 'name@mymhs.com; name2@mymhs.com' }),
@@ -8944,6 +9087,19 @@ function nfyCardHTML(){
     <h4 class="set-sub">Test</h4><div class="row"><select id="nfyTestP" class="fld" aria-label="Provider to test">${testable.map(r => `<option>${esc(r.provider)}</option>`).join('') || '<option value="">Save a provider with a group chat link first</option>'}</select><button class="btn" data-act="nfyTest" ${hookOk ? '' : 'disabled title="Save the flow URL first"'}>Send test</button></div>
     <p class="small muted">Posts a “Test from ESK Tracker” card (sample BP 142/87, flagged HIGH) to that provider’s chat, with their @mention when that’s on. Check that it arrives from Workflows with no footer and the name highlighted.</p>
     <p class="small muted">Initial vitals go when that box is on; later vitals go when BP is over 140/90 or SpO2 under 92%; BP at or above 180/120 always goes, as an emergency (limits set in notify.js).</p></section>`;
+}
+// Settings › Luma check-in: the flow URL is a tblNotifyConfig row (LumaCheckinUrl), saved like the eligibility feed's.
+function lumaCardHTML(){
+  const head = '<section class="card set-elig"><h3>Luma check-in</h3><p class="small muted set-intro">Saved on the workbook’s Settings sheet, for everyone.</p>';
+  const last = S.lumaDoc?.pulledAt ? `<p class="small muted">Last updated ${new Date(S.lumaDoc.pulledAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · ${lumaAsOf()} · ${S.lumaDoc.rows.length} visit${S.lumaDoc.rows.length === 1 ? '' : 's'} today.</p>` : '';
+  const pull = `<div class="row"><button class="btn" data-act="lumaPull">Update Luma check-in</button></div>${S.lumaErr ? `<div class="msg warn small">${esc(S.lumaErr)}</div>` : ''}`;
+  if (!S.store?.live) return head + '<p class="small muted">Demo: Update Luma check-in loads made-up check-ins for today’s visits.</p>' + pull + last + '</section>';
+  if (S.nfyErr) return head + '<div class="msg bad">Couldn’t read the Settings sheet. Use Try again under Teams notifications.</div></section>';
+  if (!S.nfy) return head + '<p class="small muted">Reading the Settings sheet…</p></section>';
+  if (S.nfy.missing.includes('tblNotifyConfig')) return head + '<p class="small">The URL is saved in the same Settings sheet table as the Teams flow URL. Set up Teams notifications first.</p></section>';
+  const u = String(S.nfy.config[LUMA_URL_KEY] || '').trim(), ok = !!u && nfyFlowOk(u);
+  return head + `<div class="set-f wide"><label class="lbl" for="lumaUrl">Luma check-in URL <span class="muted">(${ok ? 'saved, not shown' : u ? 'what’s saved isn’t a flow URL' : 'not set'})</span></label><div class="row"><input id="lumaUrl" class="fld grow" type="password" placeholder="${ok ? '•••• saved. Paste a new one to replace it' : 'https://…powerplatform.com/…'}" autocomplete="off" spellcheck="false"><button class="btn" data-act="lumaUrlSave">Save</button></div></div>
+    <p class="small muted">The HTTP URL from the ESK Luma Check-in feed flow’s trigger. While there are visits today, the tracker asks it every ${LUMA_EVERY_MS / 60000} minutes for today’s Luma checklists and shows each patient’s check-in on Today.</p>${pull}${last}</section>`;
 }
 // Settings › Eligibility feed: the flow URL is a tblNotifyConfig row (EligibilityFeedUrl), saved and checked like WebhookUrl.
 function eligCardHTML(){
@@ -9178,6 +9334,9 @@ const ACT = {
   apptLate: el => openLate(el.dataset.k), lateSave: el => lateSave(el.dataset.k), lateUndo: async el => { await visitSet(el.dataset.k, { late: null }); render(); },
   baySet: el => openBaySet(el.dataset.k), baySetSave: el => baySetSave(el.dataset.k),
   bayUse: el => { const b = $('#vsB') || $('#bsB'); if (b) b.value = el.dataset.v; const t = $('#vsTbd'); if (t) t.checked = false; },
+  ckTick: el => lumaTick(el.dataset.k, el.dataset.n, true), ckUndo: el => lumaTick(el.dataset.k, el.dataset.n, false),
+  lumaPull: () => lumaPull(false),
+  lumaUrlSave: () => { const u = String($('#lumaUrl')?.value || '').trim(); if (!u || !nfyFlowOk(u)) return toast('warn', 'Paste the HTTP URL from the Luma check-in flow’s trigger (it contains powerplatform.com).'); return nfyWrite('Saving…', () => nfyCall('setNotifyConfig', LUMA_URL_KEY, u), 'Luma check-in URL saved.'); },
   copyTxt: async el => { const ok = await copyText(el.dataset.v); toast(ok ? 'ok' : 'bad', ok ? `${esc(el.dataset.l || 'Text')} copied. Paste it into NextGen.` : 'Couldn’t copy it.'); },
   apptUncancel: el => setCancelled(el.dataset.k, false),
   freshHide: () => { S.freshHidden = isoOf(todaySerial()); render(); },
@@ -9250,7 +9409,9 @@ const ACT = {
   coSave: async () => { clearTimeout(S._coT); await coPersist(false); const el = $('#coSaved'); if (el) el.textContent = 'Draft saved ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); toast('ok', 'Draft saved — not checked out.'); },
   coClose: async () => { clearTimeout(S._coT); if (S.co && S.coKey) await coPersist(false, true); closeModal(); render(); },
   coCopy: async () => { const t = $('#coText')?.value || ''; toast((await copyText(t)) ? 'ok' : 'bad', 'Note copied — paste it into the NextGen treatment report.'); },
-  coDone: async () => { const t = $('#coText')?.value || ''; const ok = await copyText(t); await coPersist(true); closeModal(); toast(ok ? 'ok' : 'bad', ok ? 'Discharged. Note copied — paste it into NextGen, then tick “Tx report”.' : 'Discharged, but copying was blocked — reopen and copy the note.'); },
+  coDone: async () => { const ci = todayModel(todaySerial()).find(x => x.a.key === S.coKey), cs = ci && lumaFor(ci);
+    if (cs && !cs.complete) return toast('warn', `Finish the Luma check-in items first: ${esc(lumaOpenText(cs))}. Tick each one above.`);
+    const t = $('#coText')?.value || ''; const ok = await copyText(t); await coPersist(true); closeModal(); toast(ok ? 'ok' : 'bad', ok ? 'Discharged. Note copied — paste it into NextGen, then tick “Tx report”.' : 'Discharged, but copying was blocked — reopen and copy the note.'); },
   noteAdd: el => { S.noteFor = el.dataset.k; render(); setTimeout(() => $('#noteIn')?.focus(), 20); },
   todoAdd: el => { S.todoFor = el.dataset.k; render(); setTimeout(() => $('#todoIn')?.focus(), 20); },
   todoTog: el => todoEdit(el.dataset.k, L => { const x = L[+el.dataset.i]; if (x) x.done = x.done ? null : { by: CFG.me || '', at: new Date().toISOString() }; }),
@@ -9568,7 +9729,7 @@ setInterval(() => {
 let _loading = null, _again = false;
 const REFRESH_MS = 20000;   // workbook changes refresh the panel at most once per 20 s
 // Shared document settings: sent to the full-screen view on load, and watched for other people's saves. New esk* keys go here.
-const DOC_KEYS = ['eskRemsCov', 'eskPull', 'eskAudit', 'eskTasks', 'eskSnooze', 'eskProvAlias', 'eskFreqAlias', 'eskFreqRate', 'eskProvCred', 'eskCapacity', 'eskNotes', 'eskDocs', 'eskVisit', 'eskShared', 'eskDailyDay', 'eskCancel', 'eskApptList', 'eskTest', 'Office.AutoShowTaskpaneWithDocument'];
+const DOC_KEYS = ['eskLuma', 'eskRemsCov', 'eskPull', 'eskAudit', 'eskTasks', 'eskSnooze', 'eskProvAlias', 'eskFreqAlias', 'eskFreqRate', 'eskProvCred', 'eskCapacity', 'eskNotes', 'eskDocs', 'eskVisit', 'eskShared', 'eskDailyDay', 'eskCancel', 'eskApptList', 'eskTest', 'Office.AutoShowTaskpaneWithDocument'];
 // Check the shared settings (vitals, PRNs, bays…) for other people's saves every 2 s; a change is applied at once (applyDocs).
 // Pane only; the full-screen view hears it from the pane. A change then reloads after PROV_REFRESH_MS / REFRESH_MS.
 const POLL_MS = () => 2000, PROV_REFRESH_MS = 2500;
@@ -9599,6 +9760,7 @@ function onWorkbookChange(kind){
 function applyDocs(){
   const g = k => S.store.getDoc(k), fresh = g('eskVisit');
   if (fresh) S.visit = visitMerge(S.visit || {}, S._vlogBase || (S._vlogBase = {}), JSON.parse(JSON.stringify(fresh)));
+  S.lumaDoc = g('eskLuma') || S.lumaDoc || null;
   S.cancel = g('eskCancel') || S.cancel || {}; S.test = g('eskTest') || null; S.pull = g('eskPull') || S.pull || {}; S.tasks = g('eskTasks') || S.tasks || {}; S.snooze = g('eskSnooze') || S.snooze || {};
   S.notes = g('eskNotes') || S.notes || {}; S.docs = g('eskDocs') || S.docs || {}; S.shared = g('eskShared') || S.shared || {}; applySharedCfg();
   try { derive(); } catch (e){ console.error(e); }

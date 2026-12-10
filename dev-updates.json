@@ -1,6 +1,17 @@
 {
   "updates": [
     {
+      "id": "2026-12-10-luma-checkin",
+      "date": "2026-12-10",
+      "bullets": [
+        "New: each Today visit shows its Luma check-in. Before the patient is roomed it shows their own progress (complete, 3 of 14, not started) because they can still finish it.",
+        "New: once they are roomed, anything left in Luma becomes an in-clinic task: Copay (tick Collected), each measure and each consent or form (tick Done). Discharge waits until they are all ticked or Luma shows them done.",
+        "New: the copay line shows the Luma copay with the deductible and out-of-pocket left from the Benefits tab.",
+        "New: the provider’s Teams card adds a Luma check-in line while items are open.",
+        "New: Settings › Luma check-in takes the feed flow’s URL. The tracker updates every 10 minutes while there are visits today."
+      ]
+    },
+    {
       "id": "2026-12-10-today-sections",
       "date": "2026-12-10",
       "bullets": [

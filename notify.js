@@ -89,6 +89,7 @@ function nfyLines(d){
   if (stage.length) out.push({ runs: stage });
   var vr = nfyVitalsRuns(v); if (vr.length) out.push({ runs: vr });
   var mr = nfyMadrsRuns(d.madrs); if (mr) out.push({ runs: mr });
+  if (d.luma) out.push({ runs: [nfyRun('Luma check-in: ', { bold: true }), nfyRun(String(d.luma))] });   // only while items are open
   out[0].icon = d.icon || (nfyIsEmergencyBp(nfyParseBp(v.bp)) ? '🚨' : '🩺');   // siren / stethoscope, like the call alerts' phone
   var vf = nfyVerify(d); if (vf) out.push(vf);
   var by = String(d.sentBy == null ? '' : d.sentBy).trim();
@@ -278,7 +279,7 @@ async function sendToProviderChat(data){
 
   var now = new Date();
   var title = nfyRender(tpl, Object.assign({ time: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }, data, { vitals: vitalsText, reasons: (data.reasons || []).join('; ') }));
-  var lines = nfyLines({ title: title, stage: data.stage, vitals: typeof data.vitals === 'object' ? data.vitals : {}, madrs: data.madrs, sn: data.sn, kit: data.kit, sentBy: data.sentBy });
+  var lines = nfyLines({ title: title, stage: data.stage, vitals: typeof data.vitals === 'object' ? data.vitals : {}, madrs: data.madrs, luma: data.luma, sn: data.sn, kit: data.kit, sentBy: data.sentBy });
   var mention = nfyMention(s, route, data.provider);
   var payload = { event: 'vitals', chats: route.chats, card: nfyCard(lines, mention), message: nfyHtml(lines), mentionId: mention ? mention.id : '',
                   level: level, stage: data.stage || '', patient: data.patient || '', bay: String(data.bay || ''), clinic: data.clinic || '', sn: String(data.sn || ''),
