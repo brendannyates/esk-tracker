@@ -2777,8 +2777,11 @@ function scheduledThru(mrn){ const T = todaySerial(); let m = null; for (const a
 // Besse kits carry the patient's MRN once they're labeled (sharpie: MRN, name, received date).
 // A labeled kit is only ever suggested for that patient; unlabeled stock is used oldest-first.
 const besseOwner = k => k.pharm === 'BESSE' && k.mrn && !k.administered ? k.mrn : null;
+// Besse doesn't carry 28 mg kits: a protocol of 56 mg or under is ordered, counted and pulled as a 56 mg kit.
+const besseKitMg = mg => mg > 0 && mg <= 56 ? 56 : mg;
 function pickBesse(pool, mrn, mg, date){
-  const ok = k => k.recv === mg && (k.expDate == null || date == null || k.expDate >= date);
+  mg = besseKitMg(mg);
+  const ok = k => k.recv === mg &&(k.expDate == null || date == null || k.expDate >= date);
   let i = pool.findIndex(k => k.mrn === mrn && ok(k));
   if (i < 0) i = pool.findIndex(k => !k.mrn && ok(k));
   return i;
@@ -2890,7 +2893,7 @@ function reassignModel(){
   const cands = S.K.filter(k => besseOwner(k) && k.available && k.expDate != null && k.expDate < T + 21 && !S.A.some(a => a.mrn === k.mrn && a.active && a.date >= T && a.date <= T + 7)).sort((a, b) => a.expDate - b.expDate);
   const upcoming = S.A.filter(a => a.active && a.date >= T && apptInfo(a).pharm === 'BESSE' && !S.K.some(k => k.mrn === a.mrn && k.administered && k.adminDate === a.date)).sort((a, b) => a.date - b.date || (a.time ?? 0) - (b.time ?? 0));
   for (const k of cands){
-    const tgt = upcoming.find(a => a.mrn !== k.mrn && a.date <= k.expDate && apptInfo(a).mg === k.recv && !taken.has(a.key) && !S.K.some(x => x.id !== k.id && besseOwner(x) === a.mrn && x.available && x.recv === k.recv));
+    const tgt = upcoming.find(a => a.mrn !== k.mrn && a.date <= k.expDate && besseKitMg(apptInfo(a).mg) === k.recv && !taken.has(a.key) && !S.K.some(x => x.id !== k.id && besseOwner(x) === a.mrn && x.available && x.recv === k.recv));
     if (tgt) taken.add(tgt.key);
     out.push({ k, from: k.mrn, target: tgt || null });
   }
@@ -3169,7 +3172,7 @@ function openReassign(id){
   const r = reassignModel().find(x => x.k.id === id); const k = S.K.find(x => x.id === id); if (!k) return;
   if (k.pharm !== 'BESSE' || !k.available) return toast('warn', 'Only Besse clinic stock that is still on hand can be assigned to another patient. Genoa and specialty kits are filled for one patient.');
   const T = todaySerial();
-  const opts = S.A.filter(a => a.active && a.date >= T && a.date <= (k.expDate ?? T + 30) && a.mrn !== k.mrn && apptInfo(a).pharm === 'BESSE' && apptInfo(a).mg === k.recv).sort((a, b) => a.date - b.date || (a.time ?? 0) - (b.time ?? 0));
+  const opts = S.A.filter(a => a.active && a.date >= T && a.date <= (k.expDate ?? T + 30) && a.mrn !== k.mrn && apptInfo(a).pharm === 'BESSE' && besseKitMg(apptInfo(a).mg) === k.recv).sort((a, b) => a.date - b.date || (a.time ?? 0) - (b.time ?? 0));
   const seen = new Set(); const uniq = opts.filter(a => !seen.has(a.mrn) && seen.add(a.mrn));
   const has = mrn => S.K.some(y => y.id !== k.id && besseOwner(y) === mrn && y.available && y.recv === k.recv);   // already has a labeled kit for that dose
   S.re = { id, to: r?.target?.mrn || uniq.find(a => !has(a.mrn))?.mrn || uniq[0]?.mrn || '', ok: false };
@@ -3208,7 +3211,7 @@ function assignModel(){
   const pool = S.K.filter(k => k.pharm === 'BESSE' && !k.mrn && k.available).sort(fifo);
   const rows = [];
   for (const a of appts){
-    const mg = apptInfo(a).mg; const key = a.mrn + '|' + mg;
+    const mg = besseKitMg(apptInfo(a).mg); const key = a.mrn + '|' + mg;
     if ((labeled.get(key) || 0) > 0){ labeled.set(key, labeled.get(key) - 1); continue; }
     if (a.date > T + 7 && rows.some(r => r.mrn === a.mrn)) continue; // past the first week, only each patient's next uncovered visit
     const i = pool.findIndex(k => k.recv === mg && (k.expDate == null || k.expDate >= a.date));
@@ -3680,8 +3683,9 @@ function besseModel(){
     const wk = a.date <= w[0][1] ? 1 : a.date >= w[1][0] ? 2 : 0; if (!wk) continue;
     const inf = apptInfo(a);
     if (inf.pharm !== 'BESSE'){ if (!inf.pharm) review.push({ a, why:'Not on the patient tracker — pharmacy unknown' }); continue; }
-    if (inf.mg !== 56 && inf.mg !== 84){ review.push({ a, why:`Dose ${inf.mg ?? 'unknown'}` }); continue; }
-    rows[inf.mg]['w' + wk]++; list.push({ a, wk, mg: inf.mg, verify: inf.mg === 56 && !a.isStart });
+    const kmg = besseKitMg(inf.mg);   // 28 mg (or any dose up to 56) is ordered as a 56 mg kit
+    if (kmg !== 56 && kmg !== 84){ review.push({ a, why:`Dose ${inf.mg ?? 'unknown'}` }); continue; }
+    rows[kmg]['w' + wk]++; list.push({ a, wk, mg: kmg, proto: inf.mg, verify: inf.mg === 56 && !a.isStart });
   }
   const besseKits = S.K.filter(k => k.pharm === 'BESSE' && k.full);
   for (const mg of [56, 84]){
@@ -5653,7 +5657,7 @@ function besseHTML(){
   </div>
   ${m.review.length ? `<div class="card"><div class="inv-ch"><h3>Needs review ${tag('bad', String(m.review.length))}</h3></div><div class="tw"><table class="t rt"><tbody>${m.review.map(x => `<tr><td data-l="Patient"><b>${esc(nm(x.a.mrn))}</b></td><td data-l="Date">${fmtD(x.a.date, 'dow')}</td><td data-l="Issue" class="inv-wrap">${esc(x.why)}, not counted</td></tr>`).join('')}</tbody></table></div></div>` : ''}
   <div class="card"><div class="inv-ch"><h3>Appointments counted ${tag('', String(m.list.length))}</h3></div>
-    ${m.list.length ? `<div class="tw"><table class="t rt"><thead><tr><th>Week</th><th>Date</th><th>Patient</th><th>Visit</th><th class="num">mg</th></tr></thead><tbody>${m.list.map(x => `<tr><td data-l="Week">${x.wk === 1 ? 'Next' : '2 out'}</td><td data-l="Date">${fmtD(x.a.date, 'dow')} ${fmtT(x.a.time)}</td><td data-l="Patient"><b>${esc(nm(x.a.mrn))}</b></td><td data-l="Visit">${x.a.isStart ? 'Start' : 'Follow-up'}</td><td data-l="mg" class="num">${x.mg}${x.verify ? ' ' + tag('warn', 'verify') : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="muted small">No Besse appointments in these weeks.</div>'}
+    ${m.list.length ? `<div class="tw"><table class="t rt"><thead><tr><th>Week</th><th>Date</th><th>Patient</th><th>Visit</th><th class="num">mg</th></tr></thead><tbody>${m.list.map(x => `<tr><td data-l="Week">${x.wk === 1 ? 'Next' : '2 out'}</td><td data-l="Date">${fmtD(x.a.date, 'dow')} ${fmtT(x.a.time)}</td><td data-l="Patient"><b>${esc(nm(x.a.mrn))}</b></td><td data-l="Visit">${x.a.isStart ? 'Start' : 'Follow-up'}</td><td data-l="mg" class="num">${x.mg}${x.proto && x.proto !== x.mg ? ` <span class="muted small">(protocol ${x.proto})</span>` : ''}${x.verify ? ' ' + tag('warn', 'verify') : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="muted small">No Besse appointments in these weeks.</div>'}
   </div>`;
 }
 async function genoaOrder(){
@@ -8139,7 +8143,7 @@ function phxPlan(days){
   return [...by.values()].map(x => ({ ph: x.ph, groups: [...x.groups.values()].sort((a, b) => a.date - b.date).map(grp => {
     grp.rows.sort((a, b) => a.a.date - b.a.date || (a.a.time ?? 0) - (b.a.time ?? 0));
     const need = grp.rows.filter(r => r.cover === 'need' || r.cover === 'stock'), mg = {};
-    for (const r of need){ const k = r.inf.mg || '?'; mg[k] = (mg[k] || 0) + 1; }
+    for (const r of need){ const k = (r.cover === 'stock' ? besseKitMg(r.inf.mg) : r.inf.mg) || '?'; mg[k] = (mg[k] || 0) + 1; }
     return { ...grp, need, mg };
   }) })).sort((a, b) => (+a.ph.rank || 99) - (+b.ph.rank || 99));
 }
