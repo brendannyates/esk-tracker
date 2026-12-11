@@ -116,4 +116,15 @@ t('pair without Per Nbr: same clinician + kind + within 20 min + LASFIR, and onl
   const two = C.lumaMatch([R(), R({ appt: 'L2', per: '777', lasfir: 'DOEJOH', at: at(9, 0) })], [V(), V({ key: 'K2', mrn: '555', lasfir: 'DOEJOH' })]);
   assert.strictEqual(two.m.get('K1').appt, 'L1'); assert.strictEqual(two.m.get('K2').appt, 'L2');
 });
+t('monitor file (esk_checkin.js) as the flow returns it: plain-text JSON, string item names, charges with type', () => {
+  const file = { contract: 'esk-luma-checkin v2', generatedAt: '2026-12-10T17:00:00Z', date: '2026-12-10', source: 'clinic-call-alerts',
+    rows: [{ appt: 'L9', per: '000123', lasfir: 'SMIJAN', prov: 'Lui MD, Keith', at: at(10, 30), type: '6960436ff4c3d51bb89e382d', status: 'confirmed', copay: '',
+      lists: [{ name: 'Interventional Starts', status: 'in-progress', items: [{ name: 'Treatment Consent Form', status: 'completed' }, { name: 'PHQ-9', status: 'pending' }] }],
+      charges: [{ amount: 4000, status: 'planned', type: 'copay' }] }] };
+  const j = C.lumaParse(JSON.stringify(file)); const r = j.rows[0];
+  assert.strictEqual(r.type, 'Tx Start'); assert.strictEqual(r.copayCents, null); assert.strictEqual(r.paidCents, 0);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.lists[0].items)), [{ n: 'Treatment Consent Form', s: 'completed' }, { n: 'PHQ-9', s: 'pending' }]);
+  const p = C.lumaMatch(j.rows, [V({ mrn: '123', isStart: true, min: 630 })]); assert.strictEqual(p.m.size, 1);
+  assert.strictEqual(C.lumaState(p.m.get('K1'), null).open.length, 1);
+});
 console.log(`${n} passed`);
