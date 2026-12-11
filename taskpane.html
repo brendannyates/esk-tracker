@@ -6,7 +6,7 @@
 <title>ESK Tracker</title>
 <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
 <script src="notify-settings.js?v=61"></script>
-<script src="notify.js?v=65"></script>
+<script src="notify.js?v=66"></script>
 <link rel="stylesheet" href="dev-updates.css?v=62">
 <script src="dev-updates.js?v=62"></script>
 <style>
@@ -928,11 +928,12 @@ button.doc{cursor:pointer} button.doc:hover{background:color-mix(in srgb,var(--s
 .pg-schedule table.schtab td.acts{overflow-wrap:normal}
 .pg-schedule .actw{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px}
 .pg-schedule .actw .btn{padding:0 10px} .pg-schedule .actw .btn.ghost{padding:0 6px}
-.pg-schedule .c-time{width:10%} .pg-schedule .c-pt{width:12%} .pg-schedule .c-visit{width:15%} .pg-schedule .c-med{width:16%} .pg-schedule .c-thru{width:9%} .pg-schedule .c-al{width:6%} .pg-schedule .c-nt{width:11%} .pg-schedule .c-act{width:21%}
+.pg-schedule .c-time{width:10%} .pg-schedule .c-pt{width:12%} .pg-schedule .c-visit{width:15%} .pg-schedule .c-med{width:16%} .pg-schedule .c-thru{width:9%} .pg-schedule .c-al{width:8%} .pg-schedule .c-nt{width:11%} .pg-schedule .c-act{width:19%}
 .pg-schedule table.schtab th{padding:0}
 .pg-schedule .thsort{display:inline-flex;align-items:center;gap:4px;min-height:40px;width:100%;padding:0 8px;border:0;background:transparent;color:inherit;font:inherit;font-weight:600;cursor:pointer;text-align:left;white-space:nowrap}
 .pg-schedule .thsort .sa{color:var(--muted);font-size:11px} .pg-schedule th[aria-sort] .thsort .sa{color:var(--ink)}
 .pg-schedule .thsort{white-space:normal;line-height:1.2;padding-top:6px;padding-bottom:6px} .pg-schedule table.schtab th.th-al{padding-left:0;padding-right:0} .pg-schedule th.th-al .thsort{justify-content:center;gap:2px;padding-left:0;padding-right:0} .pg-schedule th.th-al:not([aria-sort]) .sa{display:none} .pg-schedule table.schtab th{overflow:hidden} .alx{flex:none}
+.alct{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--bad);color:var(--bad-ink);font-size:12px;font-weight:700;line-height:1;flex:none} .alct.none{background:var(--line);color:var(--muted)}
 .alx{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--bad);color:var(--bad-ink);font-size:13px;font-weight:700;line-height:1}
 .pg-schedule td.c-al{text-align:center} .pg-schedule .schnote{font-size:12px;line-height:1.35;color:var(--ink)} .pg-schedule .schnote + .schnote{margin-top:3px}
 .pg-schedule .schnr{display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap} .pg-schedule .pill.phx{margin-left:4px}
@@ -2870,10 +2871,26 @@ async function doseSave(mrn){
   }
 }
 async function doseKeep(mrn){ const f = doseFlag(mrn); closeModal(); if (!f) return; await doseTaskPut(mrn, 'doseKeep', { thru: isoOf(f.last.date) }); render(); toast('ok', `Keeping ${f.from || 'the current'} mg. It asks again after the next visit below that.`); }
-// From 30 days before auth expiration: due until Last MADRS holds a date inside that window (stays due once the auth lapses).
-const MADRS_DAYS = 30;
-function needsMadrs(p){ if (!p?.authExp || !/^(active|pending)/i.test(p.status)) return false; const from = p.authExp - MADRS_DAYS; return todaySerial() >= from && !(p.lastMadrs != null && p.lastMadrs >= from); }
-const madrsFlag = p => needsMadrs(p) ? `<span class="chip bad">Needs MADRS · auth ${p.authExp < todaySerial() ? 'expired' : 'exp'} ${fmtD(p.authExp)}${p.lastMadrs ? ` · last ${fmtD(p.lastMadrs)}` : ''}</span>` : '';
+// MADRS is a nice to have, 1x monthly, and like the protocol it's collected at one visit, not flagged at every visit (Brendan, 2026-12-11).
+// Two marks: the MADRS running out (Last MADRS + 30 days) and 30 days before the auth expires. Each is due at the patient's last booked
+// visit in the 7 days up to the mark (after the Last MADRS), or from the mark itself when none is booked in that week; the earlier one wins.
+// No MADRS on file: only the auth mark. The auth mark is already met by a MADRS collected within MADRS_GRACE days before it.
+const MADRS_DAYS = 30, MADRS_GRACE = 7;
+function madrsDue(p){
+  if (!p || !/^(active|pending)/i.test(p.status)) return null;
+  const lm = p.lastMadrs ?? null;
+  // only a visit in the week before the mark counts as "the last one before it": schedules are booked a few weeks out, so the last
+  // booked visit can be a month early; with none in that week, it's due from the mark (the next visit after it)
+  const visitBy = D => { let m = -Infinity; for (const a of S.A) if (a.mrn === p.mrn && a.active && a.date <= D && a.date >= D - MADRS_GRACE && (lm == null || a.date > lm) && a.date > m) m = a.date; return m === -Infinity ? D : m; };
+  const c = [];
+  if (lm != null){ const D = lm + MADRS_DAYS; c.push({ why: 'monthly', D, from: visitBy(D) }); }
+  if (p.authExp){ const D = p.authExp - MADRS_DAYS; if (!(lm != null && lm >= D - MADRS_GRACE)) c.push({ why: 'auth', D, from: visitBy(D) }); }
+  return c.sort((x, y) => x.from - y.from || (x.why === 'auth' ? -1 : 1))[0] || null;
+}
+function needsMadrs(p){ const d = madrsDue(p); return !!d && todaySerial() >= d.from; }
+// why it's due, for chips and task rows: "auth expires 12/30" or "monthly, last 11/5"
+function madrsWhy(p, f){ const d = madrsDue(p); if (!d) return ''; return d.why === 'auth' ? `auth ${p.authExp < todaySerial() ? 'expired' : 'expires'} ${fmtD(p.authExp, f)}` : `monthly, last ${fmtD(p.lastMadrs, f)}`; }
+const madrsFlag = p => needsMadrs(p) ? `<span class="chip bad">Needs MADRS · ${madrsWhy(p)}</span>` : '';
 function openMadrs(mrn){
   const p = S.byMrn.get(mrn); const t = S.tables.patients; if (!p || t.cols.lastmadrs == null) return toast('bad', 'Last MADRS column not found on the Master Patient Tracker.');
   openModal(`<h2>MADRS collected — ${esc(p.name)}</h2><div class="muted small">MRN ${esc(mrn)} · auth exp ${fmtD(p.authExp, 'full')} · last MADRS ${p.lastMadrs ? fmtD(p.lastMadrs, 'full') : '—'}</div>
@@ -4007,22 +4024,21 @@ function weekHTML(){
     const acts = [];
     if (a.active && a.date <= T && !r.adminKit) acts.push(`<button class="btn sm" data-act="schAdmin" data-k="${key}" data-d="${a.date}">Administer</button>`);
     if (a.active) acts.push(`<button class="btn sm ghost" data-act="vEdit" data-k="${key}">Edit</button>`);
-    if (a.active && !r.adminKit && a.date >= T) acts.push(`<button class="btn sm ghost mute" data-act="apptCancel" data-k="${key}" aria-label="Patient cancelled">Cancelled</button>`);
+    if (a.active && a.date >= T && cxOk(a, a.key, r.adminKit)) acts.push(`<button class="btn sm ghost mute" data-act="apptCancel" data-k="${key}" aria-label="Patient cancelled">Cancelled</button>`);
     let docRow = '';
     if (a.active && a.date < T){ const i = itemOf(a); const ds = i && docState(i); if (ds && !ds.done){ const id = 'schdoc:' + a.key;
       docRow = `<details class="schdoc" data-open="${esc(id)}" ${S.open?.[id] ? 'open' : ''}><summary>Paperwork ${ds.n}/${ds.total}</summary>${schDocsHTML(i)}</details>`; } }
-    return `<tr class="${a.active ? '' : 'off'}"><td data-l="Time">${wk && so.c !== 'time' ? `<b>${fmtD(a.date, 'dow')}</b> ` : ''}${fmtT(a.time)}${a.moved && a.origTime != null && a.origTime !== a.time ? `<span class="was">was ${fmtT(a.origTime)}</span>` : ''}</td>
+    return `<tr class="${a.active ? '' : 'off'}"><td data-l="Alert" class="c-al">${schAlert(r, r.st) ? `<span class="alx" role="img" aria-label="Alert: ${esc(l)}" title="${esc(l)}">!</span>` : ''}</td><td data-l="Time">${wk && so.c !== 'time' ? `<b>${fmtD(a.date, 'dow')}</b> ` : ''}${fmtT(a.time)}${a.moved && a.origTime != null && a.origTime !== a.time ? `<span class="was">was ${fmtT(a.origTime)}</span>` : ''}</td>
       <td data-l="Patient"><button class="linkbtn pt" data-act="patient" data-m="${esc(a.mrn)}">${esc(nm(a.mrn))}</button><span class="mrn">${esc(a.mrn)}</span></td>
       <td data-l="Visit"><span class="cv">${a.isStart ? tag('acc', 'Start') : a.isEFU ? 'Follow-up' : esc(a.event)}<span class="kd"><b>${r.inf.mg ?? '?'} mg</b> · ${PH_LABEL[r.inf.pharm]}</span><span class="clin">${a.rendering ? `<span class="pdot" style="background:${provColor(a.rendering)}" aria-hidden="true"></span>${esc(a.rendering)}` : 'Clinician not set'}${a.moved && a.origRendering && a.origRendering !== a.rendering ? ` (was ${esc(a.origRendering)})` : ''}</span></span></td>
       <td data-l="Medication">${tag(c, l)}${r.inf.pharm ? ` <span class="pill phx">${esc(phLabel(r.inf))}</span>` : ''}${kd ? `<span class="kd">${kd}</span>` : ''}</td>
       <td data-l="Booked thru">${a.active ? tag(r.needsSched ? 'warn' : '', r.thru ? fmtD(r.thru) : 'none') : ''}</td>
-      <td data-l="Alert" class="c-al">${schAlert(r, r.st) ? `<span class="alx" role="img" aria-label="Alert: ${esc(l)}" title="${esc(l)}">!</span>` : ''}</td>
       <td data-l="Notes" class="c-nt">${(() => { const n = schNotes(a.mrn); return n.length ? n.map(t => `<div class="schnote">${esc(t)}</div>`).join('') : ''; })()}</td>
       <td data-l="" class="acts"><div class="actw">${acts.join('')}</div>${docRow}</td></tr>`; };
   const th = (c, l, lab) => { const on = so.c === c; return `<th${c === 'alert' ? ' class="th-al"' : ''}${on ? ` aria-sort="${so.dir > 0 ? 'ascending' : 'descending'}"` : ''}><button type="button" class="thsort" data-act="schSortBy" data-v="${c}" title="Sort by ${lab || l}"${lab ? ` aria-label="Sort by ${lab}"` : ''}>${l}<span class="sa" aria-hidden="true">${on ? (so.dir > 0 ? '▲' : '▼') : '↕'}</span></button></th>`; };
-  const head = `<thead><tr>${th('time', 'Time')}${th('patient', 'Patient')}${th('visit', 'Visit · clinician')}${th('med', 'Medication')}${th('thru', 'Booked thru')}${th('alert', '<span class="alx" aria-hidden="true">!</span>', 'alerts')}${th('notes', 'Notes')}<th><span class="sr">Actions</span></th></tr></thead>`;
-  const cols = '<colgroup><col class="c-time"><col class="c-pt"><col class="c-visit"><col class="c-med"><col class="c-thru"><col class="c-al"><col class="c-nt"><col class="c-act"></colgroup>';   // same widths in every day group
-  const table = rows => `<div class="tw"><table class="t rt schtab">${cols}${head}<tbody>${rows.map(row).join('')}</tbody></table></div>`;
+  const head = rows => { const n = rows.filter(r => schAlert(r, r.st)).length; return `<thead><tr>${th('alert', `Alerts <span class="alct${n ? '' : ' none'}" aria-label="${n} with alerts">${n}</span>`, 'alerts')}${th('time', 'Time')}${th('patient', 'Patient')}${th('visit', 'Visit · clinician')}${th('med', 'Medication')}${th('thru', 'Booked thru')}${th('notes', 'Notes')}<th><span class="sr">Actions</span></th></tr></thead>`; };
+  const cols = '<colgroup><col class="c-al"><col class="c-time"><col class="c-pt"><col class="c-visit"><col class="c-med"><col class="c-thru"><col class="c-nt"><col class="c-act"></colgroup>';   // same widths in every day group
+  const table = rows => `<div class="tw"><table class="t rt schtab">${cols}${head(rows)}<tbody>${rows.map(row).join('')}</tbody></table></div>`;
   const tabs = [...new Set([...schTabs(), ...(!wk ? [d0] : [])])].sort((x, y) => x - y);
   const seg = `<div class="seg" role="group" aria-label="Day or week">${tabs.map(d => `<button data-act="gotoDay" data-d="${d}" aria-pressed="${!wk && d === d0}">${d === T ? 'Today' : fmtD(d, 'dow')}</button>`).join('')}<button data-act="range" data-v="week" aria-pressed="${wk}">Week</button></div>`;
   const step = wk ? `<div class="schstep"><button class="btn sm ghost mute" data-act="day" data-d="-7" aria-label="Previous week">◀</button><b>${fmtD(from, 'dow')} – ${fmtD(to, 'dow')}</b><button class="btn sm ghost mute" data-act="day" data-d="7" aria-label="Next week">▶</button>${from !== schWeekOf(T)[0] ? '<button class="btn sm ghost" data-act="day" data-d="0">This week</button>' : ''}</div>`
@@ -4220,8 +4236,11 @@ async function lateSave(key){
   const eta = fromHHMM($('#ltEta')?.value), tell = !!$('#ltTell')?.checked; closeModal();
   await visitSet(key, { late: { at: nowMin(), eta, by: CFG.me || '', sent: tell } }); render(); if (tell) nfyNotice(key, 'late', { eta });
 }
-// np = roomed but not proceeding (same list, says "not proceeding" to the provider).
+// Cancelling is for last-minute cancellations, reschedules and no-shows: only until initial vitals are recorded (Brendan, 2026-12-11).
+// Once vitals are in, there's no "not proceeding": the visit carries on through discharge. np stays readable for older saved entries.
+function cxOk(a, key, adminKit){ if (!a?.active) return false; if (adminKit ?? S.K.some(k => k.mrn === a.mrn && k.administered && k.adminDate === a.date)) return false; return !vitGet(key, 'init'); }
 function openCancelWhy(key, np){
+  if (!np && !cxOk(S.A.find(x => x.key === key), key)) return toast('warn', 'Initial vitals are recorded, so this visit can’t be cancelled here.');
   const a = S.A.find(x => x.key === key); if (!a) return; const prov = provOfAppt(a) || 'the provider'; S.cxw = { key, np: !!np }; const nx = nextVisitText(a);
   openModal(`<h2>${np ? 'Not proceeding' : 'Patient cancelled'} — ${esc(nm(a.mrn))}</h2><div class="small muted">${fmtT(a.time)} appointment · next visit: ${nx ? esc(nx) : '<b>none booked</b>'}</div>
     <div class="lbl" style="margin-top:8px">Reason</div><div class="opts">${[...CANCEL_WHY, 'Other'].map(w => `<label class="opt"><input type="radio" name="cxWhy" value="${esc(w)}"> ${esc(w)}</label>`).join('')}</div>
@@ -4748,7 +4767,7 @@ function nfyKit(a, v){
   return { lot: k ? String(k.lot ?? '').trim() : '', sn: k ? String(k.serial ?? '').trim() : '', given: !!given };
 }
 // MADRS line on the card: only when the tracker says one is due (needsMadrs), dates as 12/5.
-function nfyMadrs(p){ return needsMadrs(p) ? { authExp: fmtD(p.authExp), expired: p.authExp < todaySerial(), last: p.lastMadrs ? fmtD(p.lastMadrs) : '' } : null; }
+function nfyMadrs(p){ return needsMadrs(p) ? { authExp: p.authExp ? fmtD(p.authExp) : '', expired: p.authExp < todaySerial(), monthly: madrsDue(p).why === 'monthly', last: p.lastMadrs ? fmtD(p.lastMadrs) : '' } : null; }
 function nfyData(key, stage, x){
   const a = S.A.find(y => y.key === key), v = visitGet(key) || {}; if (!a) return null;
   return { madrs: a.test ? null : nfyMadrs(S.byMrn.get(a.mrn)), provider: canonProv(a.rendering || S.byMrn.get(a.mrn)?.provider || ''), patient: a.test ? 'TEST-' + a.mrn : lasfirOf(nm(a.mrn)), bay: bayLabel(v.bay), clinic: CFG.clinic || '', sentBy: CFG.me || '', sn: nfyKitSn(a, v), kit: nfyKit(a, v),
@@ -5393,7 +5412,7 @@ function itemHTML(i){
       <div class="r1"><span class="time">${fmtT(a.time)}</span><span class="name">${esc(nm(a.mrn))}</span>${a.isStart ? '<span class="pill start">Start</span>' : `<span class="muted">${a.isEFU ? 'EFU' : esc(a.event)}</span>`}${i.needsMadrs && a.active ? '<span class="mpill" title="Needs MADRS">MADRS</span>' : ''}<button class="linkbtn" data-act="patient" data-m="${esc(a.mrn)}">Details</button></div>
       <div class="r2 small"><span class="muted">MRN ${esc(a.mrn)}</span>${benFlag(a.mrn)}${p ?(p.coverage ? `<span class="muted">${esc(p.coverage)}</span>` : '<span class="warnText">MD/NP not set</span>') : ''}${a.active && !i.needsSched ? `<span class="muted">booked thru ${i.thru ? fmtD(i.thru) : '—'}</span>` : ''}</div>
       ${i.adminKit && a.active ? '' : `<div class="r3">${SAFE(i.inf.pharm)}${status}</div>`}
-      ${a.active && !i.adminKit ? `<div class="r5 noprint">${a.date === todaySerial() ? '' : `<button class="btn primary" data-act="admin" data-k="${esc(a.key)}">Administer</button>`}<button class="btn sm ghost" data-act="apptCancel" data-k="${esc(a.key)}" title="Patient cancelled: take this visit off the list">Cancelled</button></div>` : ''}
+      ${a.active && !i.adminKit ? `<div class="r5 noprint">${a.date === todaySerial() ? '' : `<button class="btn primary" data-act="admin" data-k="${esc(a.key)}">Administer</button>`}${cxOk(a, a.key, i.adminKit) ? `<button class="btn sm ghost" data-act="apptCancel" data-k="${esc(a.key)}" title="Patient cancelled: take this visit off the list">Cancelled</button>` : ''}</div>` : ''}
     </div>
     ${a.active ? actionBullets(i) + checklistHTML(i) : ''}
     ${a.active ? visitRowHTML(i) : ''}
@@ -5410,7 +5429,7 @@ function vitalsDoc(day){
     const k = it ? (it.adminKit || it.pulledKit || it.suggest) : null;
     const pt = it ? `<div class="tm">${fmtT(it.a.time)}</div><div class="pn">${esc(nm(it.a.mrn))}</div><div>MRN ${esc(it.a.mrn)}</div>${it.needsMadrs ? '<div style="margin-top:3px"><span class="mp">MADRS</span></div>' : ''}` : '';
     const med = !it ? '' : k ? `${k.recv} mg ${PH_LABEL[k.pharm]} · SN ${esc(k.serial)} · Received ${fmtD(k.received, 'full')}` : it.inf.pharm === 'BESSE' ? 'Besse stock — pull oldest first' : 'No kit on hand — check inventory';
-    const acts = !it ? [] : [it.needsMadrs ? `<b class="madrs"><span class="mp">MADRS</span> Needs MADRS (auth ${it.p.authExp < todaySerial() ? 'expired' : 'exp'} ${fmtD(it.p.authExp)})</b>` : null, it.needsSched ? `Schedule out (booked thru ${it.thru ? fmtD(it.thru) : '—'})` : null, it.needsProto ? `New protocol (${it.p?.protoExp ? (it.p.protoExp < todaySerial() ? 'expired ' : 'exp ') + fmtD(it.p.protoExp) : 'no date'})` : null].filter(Boolean);
+    const acts = !it ? [] : [it.needsMadrs ? `<b class="madrs"><span class="mp">MADRS</span> Needs MADRS (${madrsWhy(it.p)})</b>` : null, it.needsSched ? `Schedule out (booked thru ${it.thru ? fmtD(it.thru) : '—'})` : null, it.needsProto ? `New protocol (${it.p?.protoExp ? (it.p.protoExp < todaySerial() ? 'expired ' : 'exp ') + fmtD(it.p.protoExp) : 'no date'})` : null].filter(Boolean);
     const note = !it ? '' : `<b>Med:</b> ${med}<span class="ai"><b>Action Items:</b> ${acts.length ? acts.join(' · ') : 'None'}</span>`;
     const vv = it ? visitGet(it.a.key) : null;
     return `<tr class="pt"><td class="pc">${pt}</td><td style="text-align:center;font-size:13pt;font-weight:700">${esc(vv?.bay || '')}</td><td style="text-align:center">${vv?.start != null ? fmtT(vv.start) : ''}</td>${vit(it ? fmtT(it.a.time) : '', it && vitGet(it.a.key, 'init'))}${vit(obsAt(vv) != null ? fmtT(v40At(vv)) : '', it && vitGet(it.a.key, 'mid'))}${vit(obsAt(vv) != null ? fmtT(disAt(obsAt(vv))) : '', it && vitGet(it.a.key, 'fin'))}<td class="todo">${todo.map(t => `<div><span class="box"></span>${t}</div>`).join('')}</td></tr><tr class="nt"><td colspan="7"><b>Notes:</b> ${note}</td></tr>`;
@@ -6519,7 +6538,7 @@ function tdAlerts(i){
   { const f = p && doseFlag(a.mrn); if (f) add(null, 'bad', `<b>Dose below protocol twice in a row.</b> ${esc(doseText(f))}. Update the Protocol mg to ${esc(f.to)}, or keep the current dose.`, `<button class="btn sm" data-act="doseFix" data-m="${m}">Update dose…</button>`); }   // not dismissable: Keep current dose is the way to quiet it
   const dc = p && doseChgOpen(a.mrn);
   if (i.needsProto) add('proto', 'bad', `<b>New protocol and consent needed.</b> ${dc ? `The dose changed${dc.from ? ' from ' + esc(dc.from) : ''} to ${esc(dc.to)} mg on ${fmtD(fromIso(dc.at))}.` : `The protocol ${p?.protoExp ? (p.protoExp < T ? 'expired ' : 'expires ') + fmtD(p.protoExp) : 'has no date'}.`}`, `<button class="btn sm" data-act="consent" data-m="${m}">Print consent</button><button class="btn sm ghost" data-act="protoRenew" data-m="${m}">Renewed…</button>`);
-  if (i.needsMadrs) add('madrs', 'bad', `<b>MADRS needed.</b> The auth ${p.authExp < T ? 'expired' : 'expires'} ${fmtD(p.authExp)}.`, `<button class="btn sm" data-act="madrsDo" data-m="${m}">Collected…</button>`);
+  if (i.needsMadrs) add('madrs', 'bad', `<b>MADRS needed.</b> ${madrsDue(p)?.why === 'auth' ? `The auth ${p.authExp < T ? 'expired' : 'expires'} ${fmtD(p.authExp)}.` : `Monthly: last one ${fmtD(p.lastMadrs)}.`}`, `<button class="btn sm" data-act="madrsDo" data-m="${m}">Collected…</button>`);
   if (i.inf.mg === 56 && !a.isStart && !i.adminKit) add('dose', 'warn', '<b>56 mg.</b> Verify the dose before you give it.');
   const adj = S.A.find(x => x.mrn === a.mrn && x.active && x.key !== a.key && Math.abs(x.date - a.date) === 1);
   if (adj) add('b2b', 'bad', `<b>Back-to-back</b> with the visit on ${fmtD(adj.date, 'dow')}.`);
@@ -6546,7 +6565,7 @@ function tdFacts(r){
   const { i, a, v } = r, p = i.p, T = todaySerial(), prov = a.rendering || p?.provider || '';
   const clin = `${prov ? `<span class="pdot" style="background:${provColor(prov)}" aria-hidden="true"></span>${esc(prov)}` : 'Not set'}${p ? ' · ' + (p.coverage ? esc(p.coverage) : tag('warn', 'MD/NP not set')) : ''}`;
   const proto = !p ? 'Not on the tracker' : i.needsProto ? tag('bad', doseChgOpen(a.mrn) ? `Dose changed to ${doseChgOpen(a.mrn).to} mg` : p.protoExp ? (p.protoExp < T ? 'Expired ' : 'Expires ') + fmtD(p.protoExp) : 'No protocol date') : `Protocol through ${fmtD(p.protoExp)}`;
-  const madrs = !p ? '' : i.needsMadrs ? `${tag('bad', 'MADRS due')} auth ${p.authExp < T ? 'expired' : 'expires'} ${fmtD(p.authExp)}` : `${p.authExp ? 'Auth through ' + fmtD(p.authExp) : 'No auth date'}${p.lastMadrs ? ' · last MADRS ' + fmtD(p.lastMadrs) : ''}`;
+  const madrs = !p ? '' : i.needsMadrs ? `${tag('bad', 'MADRS due')} ${madrsWhy(p)}` : `${p.authExp ? 'Auth through ' + fmtD(p.authExp) : 'No auth date'}${p.lastMadrs ? ' · last MADRS ' + fmtD(p.lastMadrs) : ''}`;
   const ben = benHTML(a.mrn);
   const cov = `${p?.insurance ? esc(p.insurance) : ''}${p?.insurance && ben ? ' · ' : ''}${ben || (p?.insurance ? '' : '<span class="muted">No Sohar check on file</span>')}`;
   return factsDL([['Clinician', clin], ['Medication', a.active ? tdMed(i, v) : ''], ['Consent & protocol', proto], ['MADRS / auth', madrs], ['Booked', tdBooked(i)], ['Coverage', cov]]);
@@ -6568,7 +6587,7 @@ function tdDetail(r){
   const pri = tdPrimary(r);
   const facts = [esc(tdType(a)), `${i.inf.mg ?? '?'} mg`, v?.bay ? `Bay ${esc(v.bay)}` : bayTbdOpen(v) ? 'Bay TBD' : '',
     a.time != null ? `Booked ${fmtT(a.time)}` : 'No time booked', a.moved ? `moved from ${fmtT(a.origTime)} with ${esc(a.origRendering || 'no clinician')}` : ''].filter(Boolean).join(' · ');
-  const tools = `<button class="btn ghost mute sm" data-act="patient" data-m="${mrn}">Details</button>${a.active ? `<button class="btn ghost mute sm" data-act="vEdit" data-k="${k}" title="Move to another clinician or time; fix room, bay or discharge">Edit visit</button>` : ''}${tdLateOk(i, v, nowMin()) && !v?.late ? `<button class="btn ghost mute sm" data-act="apptLate" data-k="${k}" title="Not here ${LATE_AFTER} min after the appointment: mark late and tell the provider">Patient late…</button>` : ''}${a.active && !i.adminKit && !roomed && !v?.out ? `<button class="btn ghost mute sm" data-act="apptCancel" data-k="${k}" title="Take this visit off today's list and tell the provider why">Patient cancelled…</button>` : ''}${a.active && !i.adminKit && roomed && !v?.out ? `<button class="btn ghost mute sm" data-act="apptCancel" data-k="${k}" data-np="1" title="Roomed, but the treatment won't go ahead today: tell the provider why">Not proceeding…</button>` : ''}${a.active && roomed && !v?.out ? `<button class="btn ghost mute sm" data-act="prnOpen" data-k="${k}" title="Retake vitals (time stamped) or record a PRN such as Zofran">Recheck vitals / PRN</button>` : ''}${a.active && roomed && !v?.out && typeof onVitalsSaved === 'function' ? `<button class="btn ghost mute sm" data-act="nfySend" data-k="${k}" title="Post the latest vitals to the provider’s Teams group chat now">Send to provider chat</button>` : ''}${a.active && !v?.out && vitGet(key, 'init') && pri.act !== 'vOut' ? `<button class="btn ghost mute sm" data-act="vOut" data-k="${k}" title="Start the Tx report now; it saves as you type">Draft Tx report</button>` : ''}<button class="btn ghost mute sm" data-act="noteAdd" data-k="${k}">Add note</button>`;
+  const tools = `<button class="btn ghost mute sm" data-act="patient" data-m="${mrn}">Details</button>${a.active ? `<button class="btn ghost mute sm" data-act="vEdit" data-k="${k}" title="Move to another clinician or time; fix room, bay or discharge">Edit visit</button>` : ''}${tdLateOk(i, v, nowMin()) && !v?.late ? `<button class="btn ghost mute sm" data-act="apptLate" data-k="${k}" title="Not here ${LATE_AFTER} min after the appointment: mark late and tell the provider">Patient late…</button>` : ''}${cxOk(a, key) && !v?.out ? `<button class="btn ghost mute sm" data-act="apptCancel" data-k="${k}" title="Last-minute cancellation, reschedule or no-show: take this visit off today's list and tell the provider why">Patient cancelled…</button>` : ''}${a.active && roomed && !v?.out ? `<button class="btn ghost mute sm" data-act="prnOpen" data-k="${k}" title="Retake vitals (time stamped) or record a PRN such as Zofran">Recheck vitals / PRN</button>` : ''}${a.active && roomed && !v?.out && typeof onVitalsSaved === 'function' ? `<button class="btn ghost mute sm" data-act="nfySend" data-k="${k}" title="Post the latest vitals to the provider’s Teams group chat now">Send to provider chat</button>` : ''}${a.active && !v?.out && vitGet(key, 'init') && pri.act !== 'vOut' ? `<button class="btn ghost mute sm" data-act="vOut" data-k="${k}" title="Start the Tx report now; it saves as you type">Draft Tx report</button>` : ''}<button class="btn ghost mute sm" data-act="noteAdd" data-k="${k}">Add note</button>`;
   const tl = `${v?.start != null ? trackHTML(key, v) : ''}${stepsHTML(i, v, pri.act)}`;
   const flow = !a.active ? '' : v?.out && r.grp === 'fin' ? tl   // discharged but not finished: the timeline stays open until every step is done
     : v?.out ? `<details class="tfold" data-open="tl:${k}"${tdOpen('tl:' + key, false) ? ' open' : ''}><summary>Timeline</summary>${tl}</details>`
@@ -7633,7 +7652,7 @@ function ptNeedsAll(){
   const add = (mrn, x) => { if (!out.has(mrn)) out.set(mrn, []); out.get(mrn).push(x); };
   for (const p of curPatients()){
     const m = p.mrn;
-    if (needsMadrs(p)) add(m, { k: 'madrs', tone: 'bad', tag: 'MADRS', t: 'MADRS due', d: `Auth ${p.authExp < T ? 'expired' : 'expires'} ${fmtD(p.authExp, 'full')} · last MADRS ${p.lastMadrs != null ? fmtD(p.lastMadrs, 'full') : 'none on file'}`, btn: ptBtn('madrsDo', m, 'MADRS collected…') });
+    if (needsMadrs(p)) add(m, { k: 'madrs', tone: 'bad', tag: 'MADRS', t: 'MADRS due', d: `${madrsDue(p)?.why === 'auth' ? `Auth ${p.authExp < T ? 'expired' : 'expires'} ${fmtD(p.authExp, 'full')}` : 'Monthly'} · last MADRS ${p.lastMadrs != null ? fmtD(p.lastMadrs, 'full') : 'none on file'}`, btn: ptBtn('madrsDo', m, 'MADRS collected…') });
     { const f = doseFlag(m); if (f) add(m, { k: 'dose', tone: 'bad', tag: 'Dose', t: 'Dose below protocol twice in a row', d: `${esc(doseText(f))} · suggested Protocol mg ${esc(f.to)}`, btn: ptBtn('doseFix', m, 'Update dose…') }); }
     if (needsProto(p)){ const dc = doseChgOpen(m), bad = !p.protoExp || p.protoExp < T || !!dc;
       add(m, { k: 'proto', tone: bad ? 'bad' : 'warn', tag: 'Protocol', t: dc ? 'Dose changed: new protocol needed' : !p.protoExp ? 'No protocol date' : bad ? 'Protocol expired' : 'Protocol expires soon', d: `${dc ? `Protocol mg changed${dc.from ? ' from ' + dc.from : ''} to ${dc.to} by ${esc(dc.by || 'staff')} ${fmtD(fromIso(dc.at), 'full')}` : !p.protoExp ? 'Protocol Exp Date is blank on the tracker' : (bad ? 'Expired ' : 'Expires ') + fmtD(p.protoExp, 'full')} · a new consent is signed at the next visit`, btn: ptBtn('protoRenew', m, 'Protocol renewed…') }); }
@@ -7745,7 +7764,7 @@ function ptPageHTML(mrn){
   const paper = [
     taskRow({ t: 'Protocol', d: pd, done: !needsProto(p), tone: !needsProto(p) ? '' : !p.protoExp || p.protoExp < T ? 'bad' : 'warn', btn: ptBtn('protoRenew', mrn, 'Protocol renewed…') }),
     taskRow({ t: 'Consent', d: 'Signed with each protocol renewal. Printing it is not recorded.', btn: ptBtn('consent', mrn, 'Print consent') }),
-    taskRow({ t: 'MADRS', d: needsMadrs(p) ? `${p.lastMadrs != null ? `Last ${fmtD(p.lastMadrs, 'full')}` : 'None on file'} · due since ${fmtD(p.authExp - MADRS_DAYS, 'full')}` : `Not due${p.lastMadrs != null ? ` · last ${fmtD(p.lastMadrs, 'full')}` : ''}`, done: !needsMadrs(p), tone: needsMadrs(p) ? 'bad' : '', btn: ptBtn('madrsDo', mrn, 'MADRS collected…') }),
+    taskRow({ t: 'MADRS', d: needsMadrs(p) ? `${p.lastMadrs != null ? `Last ${fmtD(p.lastMadrs, 'full')}` : 'None on file'} · due since ${fmtD(madrsDue(p).from, 'full')}` : `Not due${madrsDue(p) ? ` until ${fmtD(madrsDue(p).from, 'full')}` : ''}${p.lastMadrs != null ? ` · last ${fmtD(p.lastMadrs, 'full')}` : ''}`, done: !needsMadrs(p), tone: needsMadrs(p) ? 'bad' : '', btn: ptBtn('madrsDo', mrn, 'MADRS collected…') }),
     cmPatientRows(mrn),
   ].join('');
   const thru = scheduledThru(mrn); const sd = taskGet(mrn, 'sched'); const so = R.some(r => r.k === 'sched');
