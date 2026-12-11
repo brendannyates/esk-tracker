@@ -76,8 +76,9 @@ function nfyVitalsRuns(v){
 // The MADRS line, or null. m: { authExp: '12/5', expired: true|false, last: '10/2' or '' } (only passed when a MADRS is due).
 function nfyMadrsRuns(m){
   if (!m) return null;
-  var tail = ' \u00b7 auth ' + (m.expired ? 'expired ' : 'exp ') + String(m.authExp || '').trim() + (String(m.last || '').trim() ? ' \u00b7 last ' + String(m.last).trim() : '');
-  return [nfyRun('MADRS: '), nfyRun('DUE', { bold: true, color: NFY_FLAG_COLOR.high }), nfyRun(m.authExp ? tail : '')];
+  var last = String(m.last || '').trim() ? ' \u00b7 last ' + String(m.last).trim() : '';
+  var tail = m.monthly ? ' \u00b7 monthly' + last : m.authExp ? ' \u00b7 auth ' + (m.expired ? 'expired ' : 'exp ') + String(m.authExp).trim() + last : '';
+  return [nfyRun('MADRS: '), nfyRun('DUE', { bold: true, color: NFY_FLAG_COLOR.high }), nfyRun(tail)];
 }
 // PRN pills, or null. prn: [{ med, dose, time: '10:42 AM', by }] -> [{ text, style }]; style is a Teams container color.
 var NFY_PRN_STYLE = 'warning';   // amber

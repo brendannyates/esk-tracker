@@ -6,7 +6,7 @@
 <title>ESK Tracker</title>
 <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
 <script src="notify-settings.js?v=61"></script>
-<script src="notify.js?v=65"></script>
+<script src="notify.js?v=66"></script>
 <link rel="stylesheet" href="dev-updates.css?v=62">
 <script src="dev-updates.js?v=62"></script>
 <style>
@@ -2870,10 +2870,26 @@ async function doseSave(mrn){
   }
 }
 async function doseKeep(mrn){ const f = doseFlag(mrn); closeModal(); if (!f) return; await doseTaskPut(mrn, 'doseKeep', { thru: isoOf(f.last.date) }); render(); toast('ok', `Keeping ${f.from || 'the current'} mg. It asks again after the next visit below that.`); }
-// From 30 days before auth expiration: due until Last MADRS holds a date inside that window (stays due once the auth lapses).
-const MADRS_DAYS = 30;
-function needsMadrs(p){ if (!p?.authExp || !/^(active|pending)/i.test(p.status)) return false; const from = p.authExp - MADRS_DAYS; return todaySerial() >= from && !(p.lastMadrs != null && p.lastMadrs >= from); }
-const madrsFlag = p => needsMadrs(p) ? `<span class="chip bad">Needs MADRS · auth ${p.authExp < todaySerial() ? 'expired' : 'exp'} ${fmtD(p.authExp)}${p.lastMadrs ? ` · last ${fmtD(p.lastMadrs)}` : ''}</span>` : '';
+// MADRS is a nice to have, 1x monthly, and like the protocol it's collected at one visit, not flagged at every visit (Brendan, 2026-12-11).
+// Two marks: the MADRS running out (Last MADRS + 30 days) and 30 days before the auth expires. Each is due at the patient's last booked
+// visit in the 7 days up to the mark (after the Last MADRS), or from the mark itself when none is booked in that week; the earlier one wins.
+// No MADRS on file: only the auth mark. The auth mark is already met by a MADRS collected within MADRS_GRACE days before it.
+const MADRS_DAYS = 30, MADRS_GRACE = 7;
+function madrsDue(p){
+  if (!p || !/^(active|pending)/i.test(p.status)) return null;
+  const lm = p.lastMadrs ?? null;
+  // only a visit in the week before the mark counts as "the last one before it": schedules are booked a few weeks out, so the last
+  // booked visit can be a month early; with none in that week, it's due from the mark (the next visit after it)
+  const visitBy = D => { let m = -Infinity; for (const a of S.A) if (a.mrn === p.mrn && a.active && a.date <= D && a.date >= D - MADRS_GRACE && (lm == null || a.date > lm) && a.date > m) m = a.date; return m === -Infinity ? D : m; };
+  const c = [];
+  if (lm != null){ const D = lm + MADRS_DAYS; c.push({ why: 'monthly', D, from: visitBy(D) }); }
+  if (p.authExp){ const D = p.authExp - MADRS_DAYS; if (!(lm != null && lm >= D - MADRS_GRACE)) c.push({ why: 'auth', D, from: visitBy(D) }); }
+  return c.sort((x, y) => x.from - y.from || (x.why === 'auth' ? -1 : 1))[0] || null;
+}
+function needsMadrs(p){ const d = madrsDue(p); return !!d && todaySerial() >= d.from; }
+// why it's due, for chips and task rows: "auth expires 12/30" or "monthly, last 11/5"
+function madrsWhy(p, f){ const d = madrsDue(p); if (!d) return ''; return d.why === 'auth' ? `auth ${p.authExp < todaySerial() ? 'expired' : 'expires'} ${fmtD(p.authExp, f)}` : `monthly, last ${fmtD(p.lastMadrs, f)}`; }
+const madrsFlag = p => needsMadrs(p) ? `<span class="chip bad">Needs MADRS · ${madrsWhy(p)}</span>` : '';
 function openMadrs(mrn){
   const p = S.byMrn.get(mrn); const t = S.tables.patients; if (!p || t.cols.lastmadrs == null) return toast('bad', 'Last MADRS column not found on the Master Patient Tracker.');
   openModal(`<h2>MADRS collected — ${esc(p.name)}</h2><div class="muted small">MRN ${esc(mrn)} · auth exp ${fmtD(p.authExp, 'full')} · last MADRS ${p.lastMadrs ? fmtD(p.lastMadrs, 'full') : '—'}</div>
@@ -4748,7 +4764,7 @@ function nfyKit(a, v){
   return { lot: k ? String(k.lot ?? '').trim() : '', sn: k ? String(k.serial ?? '').trim() : '', given: !!given };
 }
 // MADRS line on the card: only when the tracker says one is due (needsMadrs), dates as 12/5.
-function nfyMadrs(p){ return needsMadrs(p) ? { authExp: fmtD(p.authExp), expired: p.authExp < todaySerial(), last: p.lastMadrs ? fmtD(p.lastMadrs) : '' } : null; }
+function nfyMadrs(p){ return needsMadrs(p) ? { authExp: p.authExp ? fmtD(p.authExp) : '', expired: p.authExp < todaySerial(), monthly: madrsDue(p).why === 'monthly', last: p.lastMadrs ? fmtD(p.lastMadrs) : '' } : null; }
 function nfyData(key, stage, x){
   const a = S.A.find(y => y.key === key), v = visitGet(key) || {}; if (!a) return null;
   return { madrs: a.test ? null : nfyMadrs(S.byMrn.get(a.mrn)), provider: canonProv(a.rendering || S.byMrn.get(a.mrn)?.provider || ''), patient: a.test ? 'TEST-' + a.mrn : lasfirOf(nm(a.mrn)), bay: bayLabel(v.bay), clinic: CFG.clinic || '', sentBy: CFG.me || '', sn: nfyKitSn(a, v), kit: nfyKit(a, v),
@@ -5410,7 +5426,7 @@ function vitalsDoc(day){
     const k = it ? (it.adminKit || it.pulledKit || it.suggest) : null;
     const pt = it ? `<div class="tm">${fmtT(it.a.time)}</div><div class="pn">${esc(nm(it.a.mrn))}</div><div>MRN ${esc(it.a.mrn)}</div>${it.needsMadrs ? '<div style="margin-top:3px"><span class="mp">MADRS</span></div>' : ''}` : '';
     const med = !it ? '' : k ? `${k.recv} mg ${PH_LABEL[k.pharm]} · SN ${esc(k.serial)} · Received ${fmtD(k.received, 'full')}` : it.inf.pharm === 'BESSE' ? 'Besse stock — pull oldest first' : 'No kit on hand — check inventory';
-    const acts = !it ? [] : [it.needsMadrs ? `<b class="madrs"><span class="mp">MADRS</span> Needs MADRS (auth ${it.p.authExp < todaySerial() ? 'expired' : 'exp'} ${fmtD(it.p.authExp)})</b>` : null, it.needsSched ? `Schedule out (booked thru ${it.thru ? fmtD(it.thru) : '—'})` : null, it.needsProto ? `New protocol (${it.p?.protoExp ? (it.p.protoExp < todaySerial() ? 'expired ' : 'exp ') + fmtD(it.p.protoExp) : 'no date'})` : null].filter(Boolean);
+    const acts = !it ? [] : [it.needsMadrs ? `<b class="madrs"><span class="mp">MADRS</span> Needs MADRS (${madrsWhy(it.p)})</b>` : null, it.needsSched ? `Schedule out (booked thru ${it.thru ? fmtD(it.thru) : '—'})` : null, it.needsProto ? `New protocol (${it.p?.protoExp ? (it.p.protoExp < todaySerial() ? 'expired ' : 'exp ') + fmtD(it.p.protoExp) : 'no date'})` : null].filter(Boolean);
     const note = !it ? '' : `<b>Med:</b> ${med}<span class="ai"><b>Action Items:</b> ${acts.length ? acts.join(' · ') : 'None'}</span>`;
     const vv = it ? visitGet(it.a.key) : null;
     return `<tr class="pt"><td class="pc">${pt}</td><td style="text-align:center;font-size:13pt;font-weight:700">${esc(vv?.bay || '')}</td><td style="text-align:center">${vv?.start != null ? fmtT(vv.start) : ''}</td>${vit(it ? fmtT(it.a.time) : '', it && vitGet(it.a.key, 'init'))}${vit(obsAt(vv) != null ? fmtT(v40At(vv)) : '', it && vitGet(it.a.key, 'mid'))}${vit(obsAt(vv) != null ? fmtT(disAt(obsAt(vv))) : '', it && vitGet(it.a.key, 'fin'))}<td class="todo">${todo.map(t => `<div><span class="box"></span>${t}</div>`).join('')}</td></tr><tr class="nt"><td colspan="7"><b>Notes:</b> ${note}</td></tr>`;
@@ -6519,7 +6535,7 @@ function tdAlerts(i){
   { const f = p && doseFlag(a.mrn); if (f) add(null, 'bad', `<b>Dose below protocol twice in a row.</b> ${esc(doseText(f))}. Update the Protocol mg to ${esc(f.to)}, or keep the current dose.`, `<button class="btn sm" data-act="doseFix" data-m="${m}">Update dose…</button>`); }   // not dismissable: Keep current dose is the way to quiet it
   const dc = p && doseChgOpen(a.mrn);
   if (i.needsProto) add('proto', 'bad', `<b>New protocol and consent needed.</b> ${dc ? `The dose changed${dc.from ? ' from ' + esc(dc.from) : ''} to ${esc(dc.to)} mg on ${fmtD(fromIso(dc.at))}.` : `The protocol ${p?.protoExp ? (p.protoExp < T ? 'expired ' : 'expires ') + fmtD(p.protoExp) : 'has no date'}.`}`, `<button class="btn sm" data-act="consent" data-m="${m}">Print consent</button><button class="btn sm ghost" data-act="protoRenew" data-m="${m}">Renewed…</button>`);
-  if (i.needsMadrs) add('madrs', 'bad', `<b>MADRS needed.</b> The auth ${p.authExp < T ? 'expired' : 'expires'} ${fmtD(p.authExp)}.`, `<button class="btn sm" data-act="madrsDo" data-m="${m}">Collected…</button>`);
+  if (i.needsMadrs) add('madrs', 'bad', `<b>MADRS needed.</b> ${madrsDue(p)?.why === 'auth' ? `The auth ${p.authExp < T ? 'expired' : 'expires'} ${fmtD(p.authExp)}.` : `Monthly: last one ${fmtD(p.lastMadrs)}.`}`, `<button class="btn sm" data-act="madrsDo" data-m="${m}">Collected…</button>`);
   if (i.inf.mg === 56 && !a.isStart && !i.adminKit) add('dose', 'warn', '<b>56 mg.</b> Verify the dose before you give it.');
   const adj = S.A.find(x => x.mrn === a.mrn && x.active && x.key !== a.key && Math.abs(x.date - a.date) === 1);
   if (adj) add('b2b', 'bad', `<b>Back-to-back</b> with the visit on ${fmtD(adj.date, 'dow')}.`);
@@ -6546,7 +6562,7 @@ function tdFacts(r){
   const { i, a, v } = r, p = i.p, T = todaySerial(), prov = a.rendering || p?.provider || '';
   const clin = `${prov ? `<span class="pdot" style="background:${provColor(prov)}" aria-hidden="true"></span>${esc(prov)}` : 'Not set'}${p ? ' · ' + (p.coverage ? esc(p.coverage) : tag('warn', 'MD/NP not set')) : ''}`;
   const proto = !p ? 'Not on the tracker' : i.needsProto ? tag('bad', doseChgOpen(a.mrn) ? `Dose changed to ${doseChgOpen(a.mrn).to} mg` : p.protoExp ? (p.protoExp < T ? 'Expired ' : 'Expires ') + fmtD(p.protoExp) : 'No protocol date') : `Protocol through ${fmtD(p.protoExp)}`;
-  const madrs = !p ? '' : i.needsMadrs ? `${tag('bad', 'MADRS due')} auth ${p.authExp < T ? 'expired' : 'expires'} ${fmtD(p.authExp)}` : `${p.authExp ? 'Auth through ' + fmtD(p.authExp) : 'No auth date'}${p.lastMadrs ? ' · last MADRS ' + fmtD(p.lastMadrs) : ''}`;
+  const madrs = !p ? '' : i.needsMadrs ? `${tag('bad', 'MADRS due')} ${madrsWhy(p)}` : `${p.authExp ? 'Auth through ' + fmtD(p.authExp) : 'No auth date'}${p.lastMadrs ? ' · last MADRS ' + fmtD(p.lastMadrs) : ''}`;
   const ben = benHTML(a.mrn);
   const cov = `${p?.insurance ? esc(p.insurance) : ''}${p?.insurance && ben ? ' · ' : ''}${ben || (p?.insurance ? '' : '<span class="muted">No Sohar check on file</span>')}`;
   return factsDL([['Clinician', clin], ['Medication', a.active ? tdMed(i, v) : ''], ['Consent & protocol', proto], ['MADRS / auth', madrs], ['Booked', tdBooked(i)], ['Coverage', cov]]);
@@ -7633,7 +7649,7 @@ function ptNeedsAll(){
   const add = (mrn, x) => { if (!out.has(mrn)) out.set(mrn, []); out.get(mrn).push(x); };
   for (const p of curPatients()){
     const m = p.mrn;
-    if (needsMadrs(p)) add(m, { k: 'madrs', tone: 'bad', tag: 'MADRS', t: 'MADRS due', d: `Auth ${p.authExp < T ? 'expired' : 'expires'} ${fmtD(p.authExp, 'full')} · last MADRS ${p.lastMadrs != null ? fmtD(p.lastMadrs, 'full') : 'none on file'}`, btn: ptBtn('madrsDo', m, 'MADRS collected…') });
+    if (needsMadrs(p)) add(m, { k: 'madrs', tone: 'bad', tag: 'MADRS', t: 'MADRS due', d: `${madrsDue(p)?.why === 'auth' ? `Auth ${p.authExp < T ? 'expired' : 'expires'} ${fmtD(p.authExp, 'full')}` : 'Monthly'} · last MADRS ${p.lastMadrs != null ? fmtD(p.lastMadrs, 'full') : 'none on file'}`, btn: ptBtn('madrsDo', m, 'MADRS collected…') });
     { const f = doseFlag(m); if (f) add(m, { k: 'dose', tone: 'bad', tag: 'Dose', t: 'Dose below protocol twice in a row', d: `${esc(doseText(f))} · suggested Protocol mg ${esc(f.to)}`, btn: ptBtn('doseFix', m, 'Update dose…') }); }
     if (needsProto(p)){ const dc = doseChgOpen(m), bad = !p.protoExp || p.protoExp < T || !!dc;
       add(m, { k: 'proto', tone: bad ? 'bad' : 'warn', tag: 'Protocol', t: dc ? 'Dose changed: new protocol needed' : !p.protoExp ? 'No protocol date' : bad ? 'Protocol expired' : 'Protocol expires soon', d: `${dc ? `Protocol mg changed${dc.from ? ' from ' + dc.from : ''} to ${dc.to} by ${esc(dc.by || 'staff')} ${fmtD(fromIso(dc.at), 'full')}` : !p.protoExp ? 'Protocol Exp Date is blank on the tracker' : (bad ? 'Expired ' : 'Expires ') + fmtD(p.protoExp, 'full')} · a new consent is signed at the next visit`, btn: ptBtn('protoRenew', m, 'Protocol renewed…') }); }
@@ -7745,7 +7761,7 @@ function ptPageHTML(mrn){
   const paper = [
     taskRow({ t: 'Protocol', d: pd, done: !needsProto(p), tone: !needsProto(p) ? '' : !p.protoExp || p.protoExp < T ? 'bad' : 'warn', btn: ptBtn('protoRenew', mrn, 'Protocol renewed…') }),
     taskRow({ t: 'Consent', d: 'Signed with each protocol renewal. Printing it is not recorded.', btn: ptBtn('consent', mrn, 'Print consent') }),
-    taskRow({ t: 'MADRS', d: needsMadrs(p) ? `${p.lastMadrs != null ? `Last ${fmtD(p.lastMadrs, 'full')}` : 'None on file'} · due since ${fmtD(p.authExp - MADRS_DAYS, 'full')}` : `Not due${p.lastMadrs != null ? ` · last ${fmtD(p.lastMadrs, 'full')}` : ''}`, done: !needsMadrs(p), tone: needsMadrs(p) ? 'bad' : '', btn: ptBtn('madrsDo', mrn, 'MADRS collected…') }),
+    taskRow({ t: 'MADRS', d: needsMadrs(p) ? `${p.lastMadrs != null ? `Last ${fmtD(p.lastMadrs, 'full')}` : 'None on file'} · due since ${fmtD(madrsDue(p).from, 'full')}` : `Not due${madrsDue(p) ? ` until ${fmtD(madrsDue(p).from, 'full')}` : ''}${p.lastMadrs != null ? ` · last ${fmtD(p.lastMadrs, 'full')}` : ''}`, done: !needsMadrs(p), tone: needsMadrs(p) ? 'bad' : '', btn: ptBtn('madrsDo', mrn, 'MADRS collected…') }),
     cmPatientRows(mrn),
   ].join('');
   const thru = scheduledThru(mrn); const sd = taskGet(mrn, 'sched'); const so = R.some(r => r.k === 'sched');
