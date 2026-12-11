@@ -511,7 +511,7 @@ iframe.print{width:100%;height:70vh;border:0;border-radius:12px;background:#fff;
 .vit{display:inline-flex;align-items:center;gap:4px;min-height:32px;border:0;border-radius:8px;padding:2px 9px;background:var(--surface2);color:inherit;font:inherit;font-size:13px;cursor:pointer}
 .vit:hover{background:color-mix(in srgb,var(--surface2),var(--ink) 7%)}
 .vit.on{background:var(--ok-soft);color:var(--ink)} .vit .muted{font-size:12px}
-.vitgrid{display:grid;grid-template-columns:auto repeat(4,minmax(0,1fr));gap:8px;align-items:center;margin-top:6px}
+.vitgrid{display:grid;grid-template-columns:minmax(4.5em,1fr) repeat(3,max-content) minmax(8em,max-content);gap:8px 16px;align-items:center;margin-top:6px}
 @media(max-width:520px){.vitgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.vitgrid .vh{grid-column:1/-1;font-weight:600}}
 
 /* ===== foundation: older page pieces (kept, flattened) ===== */
@@ -765,7 +765,9 @@ button.doc{cursor:pointer} button.doc:hover{background:color-mix(in srgb,var(--s
 .pg-today .tside .facts>div{display:grid;grid-template-columns:minmax(0,1fr);gap:2px}
 .pg-today .tside .facts dt{font-size:13px}
 .qt,.qbp{display:inline-flex;align-items:center;gap:3px;max-width:100%}
-.qt .fld,.qbp .fld{flex:0 0 auto;width:3.4em;text-align:center;padding-left:4px;padding-right:4px}
+.qt .fld,.qbp .fld,.fld.vnum{flex:0 0 auto;width:4.4em;text-align:center;padding-left:4px;padding-right:4px}
+.prnrow .fld.rkn.vnum{flex:0 0 4.4em}
+.vrow{display:flex;flex-wrap:wrap;gap:4px 24px;align-items:flex-end}   /* BP, pulse, O2: equal boxes, room between them; only the BP / sits close */
 .qsep{font-weight:700;color:var(--muted)}
 .qt .qtap{margin-left:4px;min-width:3.4em}
 .ckbox{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;display:grid;gap:4px}
@@ -4524,8 +4526,8 @@ function rkHTML(){
   const P = S.prn; if (!P) return '';
   const row = (r, i) => `<div class="prnrow"><b class="prnmed">Recheck ${i + 1}</b>
     ${bpQuick(`data-rk="${i}|bp"`, r.bp, `Recheck ${i + 1} BP`)}
-    <input class="fld rkn" type="number" min="0" data-rk="${i}|hr" value="${esc(r.hr || '')}" placeholder="Pulse" aria-label="Recheck ${i + 1} pulse">
-    <input class="fld rkn" type="number" min="0" max="100" data-rk="${i}|o2" value="${esc(r.o2 || '')}" placeholder="O2 %" aria-label="Recheck ${i + 1} O2">
+    <input class="fld rkn vnum" type="number" min="0" data-rk="${i}|hr" value="${esc(r.hr || '')}" placeholder="Pulse" aria-label="Recheck ${i + 1} pulse">
+    <input class="fld rkn vnum" type="number" min="0" max="100" data-rk="${i}|o2" value="${esc(r.o2 || '')}" placeholder="O2 %" aria-label="Recheck ${i + 1} O2">
     ${timeQuick(`data-rk="${i}|at"`, r.at, null, `Recheck ${i + 1} time`)}
     <input class="fld grow" data-rk="${i}|why" value="${esc(r.why || '')}" placeholder="Why (e.g. BP too high)" aria-label="Recheck ${i + 1} reason">
     <button class="linkbtn" data-act="rkDel" data-i="${i}" aria-label="Remove recheck ${i + 1}">Remove</button></div>`;
@@ -4907,10 +4909,11 @@ function visitRowHTML(i){
 function openVit(key, w){
   const x = (visitGet(key)?.vit || {})[w] || {}; const it = S.A.find(a => a.key === key); const l = VIT().find(y => y[0] === w)[1];
   openModal(`<h2>${esc(l)} vitals</h2><div class="small muted">${esc(nm(it?.mrn))} · ${fmtT(it?.time)} appointment · also shown in the Tx report</div>
-    <div class="form2" style="margin-top:8px"><div><label class="lbl" for="vtBp">BP</label>${bpQuick('id="vtBp"', x.bp, 'BP')}</div>
-    <div><label class="lbl" for="vtHr">Pulse (BPM)</label><input id="vtHr" class="fld" type="number" min="0" value="${esc(x.hr || '')}"></div>
-    <div><label class="lbl" for="vtO2">O2 sat (%)</label><input id="vtO2" class="fld" type="number" min="0" max="100" value="${esc(x.o2 || '')}"></div>
-    <div><label class="lbl" for="vtAt">Time</label>${timeQuick('id="vtAt"', hhmm(x.at ?? nowMin()), null, 'Time')}</div></div>
+    <div class="vrow" style="margin-top:8px"><div><label class="lbl" for="vtBp">BP</label>${bpQuick('id="vtBp"', x.bp, 'BP')}</div>
+    <div><label class="lbl" for="vtHr">Pulse (BPM)</label><input id="vtHr" class="fld vnum" type="number" min="0" value="${esc(x.hr || '')}"></div>
+    <div><label class="lbl" for="vtO2">O2 sat (%)</label><input id="vtO2" class="fld vnum" type="number" min="0" max="100" value="${esc(x.o2 || '')}"></div>
+</div>
+    <div class="form2"><div><label class="lbl" for="vtAt">Time</label>${timeQuick('id="vtAt"', hhmm(x.at ?? nowMin()), null, 'Time')}</div></div>
     <div class="row" style="margin-top:12px;justify-content:flex-end">${x.bp || x.hr || x.o2 ? `<button class="btn ghost" data-act="vitClear" data-k="${esc(key)}" data-w="${w}">Clear</button><span class="grow"></span>` : ''}<button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="vitSave" data-k="${esc(key)}" data-w="${w}">Save</button></div>`);
   setTimeout(() => qFocus('vtBp'), 30);
 }
@@ -4925,9 +4928,10 @@ function openStart(key){
   openModal(`<h2>Room time + Initial vitals</h2><div class="small muted">${esc(nm(it?.mrn))} · ${fmtT(it?.time)} appointment</div>
     <div class="form2" style="margin-top:8px"><div><label class="lbl" for="vsT">Room time</label>${timeQuick('id="vsT"', hhmm(v.start ?? nowMin()), it?.time, 'Room time')}</div>
     <div><label class="lbl" for="vsB">Bay #</label><div class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><input id="vsB" class="fld" value="${esc(v.bay || '')}" placeholder="${sg ? 'Suggested: ' + esc(sg.bay) : 'Required'}" autocomplete="off" style="max-width:120px"><label class="opt" title="Bay not known yet: set it within ${BAY_TBD_MIN} min of rooming"><input type="checkbox" id="vsTbd" ${v.bayTbd && !v.bay ? 'checked' : ''}> TBD</label></div>${sg ? `<div class="small muted">Suggested Bay ${esc(sg.bay)}${sg.usual ? ' (their usual)' : ' (free)'} <button class="linkbtn" data-act="bayUse" data-v="${esc(sg.bay)}">Use it</button></div>` : ''}</div>
-    <div><label class="lbl" for="vtBp">Initial BP</label>${bpQuick('id="vtBp"', x.bp, 'BP')}</div>
-    <div><label class="lbl" for="vtHr">Pulse (BPM)</label><input id="vtHr" class="fld" type="number" min="0" value="${esc(x.hr || '')}"></div>
-    <div><label class="lbl" for="vtO2">O2 sat (%)</label><input id="vtO2" class="fld" type="number" min="0" max="100" value="${esc(x.o2 || '')}"></div></div>
+</div>
+    <div class="vrow"><div><label class="lbl" for="vtBp">Initial BP</label>${bpQuick('id="vtBp"', x.bp, 'BP')}</div>
+    <div><label class="lbl" for="vtHr">Pulse (BPM)</label><input id="vtHr" class="fld vnum" type="number" min="0" value="${esc(x.hr || '')}"></div>
+    <div><label class="lbl" for="vtO2">O2 sat (%)</label><input id="vtO2" class="fld vnum" type="number" min="0" max="100" value="${esc(x.o2 || '')}"></div></div>
     <div class="lbl" style="margin-top:10px">PRN administered <span class="muted">(optional; shows on the provider’s Teams card)</span></div><div id="prnBox">${(prnStart(key), prnHTML())}</div>
     <div class="small muted" style="margin-top:8px">Initial vitals are timed at the room time. The ${esc(CFG.vitalsMin)}-min vitals run from the dose time (saved when you Administer), then final vitals ${esc(CFG.disAfter)} min later (change in Settings).</div>
     <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="vStartSave" data-k="${esc(key)}">Save</button></div>`);
@@ -5144,7 +5148,7 @@ function openCheckout(key){
     <div class="cocols"><div class="coform">
       <div class="small" style="font-weight:800;margin-top:6px">Vitals <span class="muted" style="font-weight:500">(same as the card)</span></div>
       <div class="vitgrid small"><span></span><b>BP</b><b>Pulse</b><b>O2 %</b><b>Time</b>${VIT().map(([w, l]) => { const x = S.co.vit[w] || {}; const due = w === 'init' ? (v.start ?? it?.time) : obsAt(v) != null ? (w === 'mid' ? v40At(v) : disAt(obsAt(v))) : null;
-        return `<span class="vh">${esc(l)}${due != null ? ` <span class="muted">due ${fmtT(due)}</span>` : ''}</span>${bpQuick(`data-cv="${w}|bp"`, x.bp, l + ' BP')}<input class="fld" type="number" min="0" data-cv="${w}|hr" value="${esc(x.hr || '')}" aria-label="${esc(l)} pulse"><input class="fld" type="number" min="0" max="100" data-cv="${w}|o2" value="${esc(x.o2 || '')}" aria-label="${esc(l)} O2"><input class="fld" type="time" data-cv="${w}|at" value="${x.at != null && x.at !== '' ? hhmm(+x.at) : ''}" aria-label="${esc(l)} time">`; }).join('')}</div>
+        return `<span class="vh">${esc(l)}${due != null ? ` <span class="muted">due ${fmtT(due)}</span>` : ''}</span>${bpQuick(`data-cv="${w}|bp"`, x.bp, l + ' BP')}<input class="fld vnum" type="number" min="0" data-cv="${w}|hr" value="${esc(x.hr || '')}" aria-label="${esc(l)} pulse"><input class="fld vnum" type="number" min="0" max="100" data-cv="${w}|o2" value="${esc(x.o2 || '')}" aria-label="${esc(l)} O2"><input class="fld" type="time" data-cv="${w}|at" value="${x.at != null && x.at !== '' ? hhmm(+x.at) : ''}" aria-label="${esc(l)} time">`; }).join('')}</div>
       ${(v.rechk || []).length ? `<div class="small" style="margin-top:6px"><b>Rechecks:</b> ${v.rechk.map(x => `${fmtT(fromHHMM(x.at))} ${esc(rkText(x))}${x.why ? ' (' + esc(x.why) + ')' : ''}`).join('; ')} <span class="muted">· edit with Recheck vitals / PRN on the visit</span></div>` : ''}
       <div class="small" style="font-weight:800;margin-top:12px">Patient form <span class="muted" style="font-weight:500">(same order as the paper form)</span></div>
       ${radio('self', [['self', 'Pt self-answered'], ['staff', 'Staff assisted']])}
@@ -9440,7 +9444,7 @@ document.addEventListener('change', e => { const el = e.target; if (el instanceo
 document.addEventListener('keydown', e => { const el = e.target; if (!(el instanceof HTMLInputElement) || !el.matches(Q_SPACE)) return;
   if (el.matches('.qth,.qtm') && /^[ap]$/i.test(e.key)){ e.preventDefault(); const box = el.closest('.qt'), ap = box.querySelector('.qtap'), pm = /p/i.test(e.key);
     ap.dataset.man = '1'; ap.dataset.pm = pm ? '1' : '0'; ap.textContent = pm ? 'PM' : 'AM'; qtSync(box); return; }
-  const go = e.key === ' ' || (e.key === 'Enter' && el.matches(Q_DIG)) || (e.key === '/' && el.matches('.qbs')) || (e.key === ':' && el.matches('.qth'));
+  const go = e.key === ' ' || (e.key === 'Enter' && el.matches(Q_DIG + ',.vnum')) || (e.key === '/' && el.matches('.qbs')) || (e.key === ':' && el.matches('.qth'));
   if (!go) return; e.preventDefault();   // Space never types a space here: it moves on, like Tab
   const box = el.closest('.qt'); qNext(el, box ? () => qtSync(box) : null);
 });
