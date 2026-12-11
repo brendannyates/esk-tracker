@@ -1,6 +1,14 @@
 {
   "updates": [
     {
+      "id": "2026-12-10-luma-cloud",
+      "date": "2026-12-10",
+      "bullets": [
+        "Changed: Luma check-in now comes through the Clinic Call Alerts flow, which reads the check-in file the call-alert monitor keeps for ESK visits (Esketamine Follow Up, Tx Start, Daily Tx). The tracker asks every 15 minutes.",
+        "Changed: each visit pairs with its Luma appointment by MRN, or by clinician, visit type and time, and the patient code (LASFIR) has to match. A visit whose Luma name doesn’t match isn’t shown, and Settings says how many."
+      ]
+    },
+    {
       "id": "2026-12-10-card-mrn",
       "date": "2026-12-10",
       "bullets": [

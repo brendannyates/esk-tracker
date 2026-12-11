@@ -7,7 +7,7 @@ const a = src.indexOf('// ---------- Luma check-in: pure'), b = src.indexOf('// 
 assert(a > 0 && b > a, 'Luma block markers');
 const C = {}; vm.createContext(C);
 vm.runInContext(`const eligKey = v => String(v ?? '').replace(/\\D/g, '').replace(/^0+/, '');\n` + src.slice(a, b)
-  + '\nObject.assign(globalThis, { lumaParse, lumaIndex, lumaState, lumaPill, lumaOpenText, lumaGroup, lumaMoney });', C);
+  + '\nObject.assign(globalThis, { lumaParse, lumaIndex, lumaState, lumaPill, lumaOpenText, lumaGroup, lumaMoney, lumaReq, lumaRowV2, lumaMatch, LUMA_TYPES });', C);
 const P = s => JSON.parse(JSON.stringify(C.lumaPill(s)));
 let n = 0; const t = (name, fn) => { fn(); n++; console.log('ok', name); };
 const items = (s) => [['Patient Information', s[0]], ['PHQ-9', s[1]], ['GAD-7', s[2]], ['Luma Pay Link', s[3]], ['Tokenized Card on File', s[4] || s[3]]].map(([n, x]) => ({ n, s: x }));
@@ -71,5 +71,49 @@ t('no checklist, duplicate items, money', () => {
   const s = C.lumaState({ lists: [{ items: [{ n: 'PHQ-9', s: 'pending' }] }, { items: [{ n: 'PHQ-9', s: 'pending' }] }] }, null);
   assert.strictEqual(s.total, 1);
   assert.strictEqual(C.lumaMoney(4000), '$40'); assert.strictEqual(C.lumaMoney(4050), '$40.50'); assert.strictEqual(C.lumaMoney(null), '');
+});
+
+// ---- v2: the cloud flow reads Luma live ----
+const at = (h, m) => new Date(2026, 11, 10, h, m).toISOString();   // local clock, like the pane
+const RAW = (o = {}) => ({ appt: 'L1', per: '000123', lasfir: 'smijan', prov: 'Lui MD, Keith', at: at(9, 0), type: '69604369f4c3d51bb89e2c7f', status: 'confirmed', copay: '4000',
+  lists: [{ name: 'Establish Patient Checklist', status: 'pending', deleted: false, items: [{ name: { en: 'PHQ-9' }, status: 'completed', visible: true }, { name: { en: 'Hidden' }, status: 'pending', visible: false }, { name: { en: 'Luma Pay Link' }, status: 'pending' }] },
+    { name: 'Old', deleted: true, items: [{ name: { en: 'X' }, status: 'pending' }] }],
+  charges: [{ amount: 1500, status: 'paid' }, { amount: 4000, status: 'planned' }, { amount: 900, status: 'paid', deleted: true }], ...o });
+t('v2 request: local-day bounds, ESK types, clinicians lowercased once, skip list', () => {
+  const q = JSON.parse(JSON.stringify(C.lumaReq('2026-12-10', ['Lui MD, Keith', ' lui md,  keith ', '', 'Bard PMHNP, Holly'], ['a', 'a'])));
+  assert.strictEqual(q.contract, 'esk-luma-checkin v2');
+  assert.strictEqual(q.from, new Date(2026, 11, 10).toISOString()); assert.strictEqual(q.to, new Date(2026, 11, 11).toISOString());
+  assert.deepStrictEqual(q.types, Object.keys(C.LUMA_TYPES)); assert.strictEqual(q.types.length, 3);
+  assert.deepStrictEqual(q.providers, ['lui md, keith', 'bard pmhnp, holly']); assert.deepStrictEqual(q.skip, ['a']);
+});
+t('v2 reply: rows normalised (names, hidden/deleted dropped, paid from charges, copay cents)', () => {
+  const j = C.lumaParse(JSON.stringify({ contract: 'esk-luma-checkin v2', generatedAt: 'x', date: '2026-12-10', rows: [RAW()] }));
+  const r = j.rows[0];
+  assert.strictEqual(r.lasfir, 'SMIJAN'); assert.strictEqual(r.type, 'Follow Up'); assert.strictEqual(r.min, 540); assert.strictEqual(r.prov, 'lui md, keith');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(r.lists)), [{ name: 'Establish Patient Checklist', status: 'pending', items: [{ n: 'PHQ-9', s: 'completed' }, { n: 'Luma Pay Link', s: 'pending' }] }]);
+  assert.strictEqual(r.copayCents, 4000); assert.strictEqual(r.paidCents, 1500);
+  assert.strictEqual(C.lumaState(r, { start: 600 }).due, 2500);
+  assert.strictEqual(C.lumaRowV2(RAW({ copay: '' }), 'd').copayCents, null);
+  assert.strictEqual(C.lumaParse({ contract: 'esk-luma-checkin v3', rows: [] }), null);
+});
+const V = (o = {}) => ({ key: 'K1', mrn: '123', lasfir: 'SMIJAN', prov: 'Lui MD, Keith', min: 540, isStart: false, ...o });
+const R = (o = {}) => C.lumaRowV2(RAW(o), '2026-12-10');
+t('pair: Per Nbr + LASFIR; a different LASFIR is flagged, not shown', () => {
+  let p = C.lumaMatch([R()], [V()]); assert.strictEqual(p.m.get('K1').appt, 'L1'); assert.strictEqual(p.off.length, 0);
+  p = C.lumaMatch([R({ lasfir: 'DOEJOH' })], [V()]); assert.strictEqual(p.m.size, 0); assert.strictEqual(p.off.length, 1);
+  p = C.lumaMatch([R({ lasfir: 'PÉRJOS' })], [V({ lasfir: 'PREJOS' })]); assert.strictEqual(p.m.size, 1, 'accented Luma name does not block a Per Nbr match');
+  p = C.lumaMatch([R({ status: 'cancelled' })], [V()]); assert.strictEqual(p.m.size, 0, 'cancelled in Luma');
+});
+t('pair without Per Nbr: same clinician + kind + within 20 min + LASFIR, and only one candidate', () => {
+  const v = V({ mrn: '999' });
+  assert.strictEqual(C.lumaMatch([R({ at: at(9, 15) })], [v]).m.size, 1);
+  assert.strictEqual(C.lumaMatch([R({ at: at(9, 25) })], [v]).m.size, 0, '25 min off');
+  assert.strictEqual(C.lumaMatch([R({ prov: 'Bard PMHNP, Holly' })], [v]).m.size, 0, 'other clinician');
+  assert.strictEqual(C.lumaMatch([R({ type: '6960436ff4c3d51bb89e382d' })], [v]).m.size, 0, 'Tx Start in Luma, follow-up in tracker');
+  assert.strictEqual(C.lumaMatch([R({ type: '6960436ff4c3d51bb89e382d' })], [V({ mrn: '999', isStart: true })]).m.size, 1);
+  assert.strictEqual(C.lumaMatch([R({ lasfir: 'DOEJOH' })], [v]).m.size, 0, 'LASFIR differs');
+  assert.strictEqual(C.lumaMatch([R(), R({ appt: 'L2', at: at(9, 10) })], [v]).m.size, 0, 'two candidates: no guess');
+  const two = C.lumaMatch([R(), R({ appt: 'L2', per: '777', lasfir: 'DOEJOH', at: at(9, 0) })], [V(), V({ key: 'K2', mrn: '555', lasfir: 'DOEJOH' })]);
+  assert.strictEqual(two.m.get('K1').appt, 'L1'); assert.strictEqual(two.m.get('K2').appt, 'L2');
 });
 console.log(`${n} passed`);
