@@ -6,7 +6,7 @@
 <title>ESK Tracker</title>
 <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
 <script src="notify-settings.js?v=61"></script>
-<script src="notify.js?v=64"></script>
+<script src="notify.js?v=65"></script>
 <link rel="stylesheet" href="dev-updates.css?v=62">
 <script src="dev-updates.js?v=62"></script>
 <style>
@@ -2942,28 +2942,80 @@ function taskGet(mrn, kind){ const t = (S.tasks || {})[`${mrn}|${kind}`]; if (!t
 async function taskSet(mrn, kind, on){
   S.tasks = S.tasks || {}; const key = `${mrn}|${kind}`; const T = todaySerial();
   if (on) S.tasks[key] = { at: isoOf(T), by: CFG.me || '' }; else delete S.tasks[key];
-  for (const [k, v] of Object.entries(S.tasks)){ const d = fromIso(v.at), long = DOSE_TASKS.includes(k.split('|')[1]); if (d == null || d < T - (long ? DOSE_TASK_DAYS : 14)) delete S.tasks[k]; }
+  for (const [k, v] of Object.entries(S.tasks)){ const d = fromIso(v.at), long = DOSE_TASKS.includes(k.split('|')[1]) || k.endsWith('|consent'); if (d == null || d < T - (long ? DOSE_TASK_DAYS : 14)) delete S.tasks[k]; }
   await S.store.setDoc('eskTasks', S.tasks); render();
 }
 // Scheduled in clinic (task marked done) but no meds for the new visits yet — the appointment report may not show those visits.
 // Once the report shows them (booked through mark date + schedDays), the visits are ordered from the order window like any other.
 const schedInReport = (mrn, t) => { const th = scheduledThru(mrn), d = fromIso(t.at); return th != null && d != null && th >= d + CFG.schedDays; };
 function scheduledNeedingMeds(){ return Object.keys(S.tasks || {}).filter(k => k.endsWith('|sched')).map(k => k.split('|')[0]).filter(mrn => { const t = taskGet(mrn, 'sched'); return t && !schedInReport(mrn, t) && medOutlook(mrn)?.need; }).map(mrn => ({ mrn, p: S.byMrn.get(mrn), o: medOutlook(mrn), t: taskGet(mrn, 'sched') })); }
+// ---------- protocol renewal: pure (tests/consent-renewal.test.js runs this block in Node) ----------
+// Protocol renewed: the PCT confirms (or changes) the cadence, Protocol mg and Tx Start Date on the tracker, logs the signed consent,
+// copies the NextGen Medication Instructions, and the provider hears in Teams that the forms wait at the front desk.
+const PROTO_FREQS = ['2x per week', '1x per week', 'EOW', 'Monthly'];
+const PROTO_MGS = [56, 84, 28];
+const CAD_TEXT = { '2x per week': 'twice weekly', '2x/week': 'twice weekly', '1x per week': 'once weekly', '1x/week': 'once weekly', weekly: 'once weekly', eow: 'every other week', 'every other week': 'every other week', monthly: 'once monthly' };
+const cadText = f => { const k = String(f || '').trim().toLowerCase(); return !k || k === 'other' ? '' : CAD_TEXT[k] || k; };
+// "Patient self-administers 84mg Spravato intranasally twice weekly under provider supervision." ('' until mg and cadence are known)
+function medInstr(mg, freq){ const c = cadText(freq); return +mg > 0 && c ? `Patient self-administers ${+mg}mg Spravato intranasally ${c} under provider supervision.` : ''; }
+const consentMsg = exp => `Protocol renewed to ${exp}. Consent form ready for provider signature at front desk.`;
+// ---------- end protocol renewal pure ----------
+const ptStart = p => { const t = S.tables.patients; return t?.cols.txstartdate == null ? null : toSerial(t.get(p.r, 'txstartdate')); };
+const consentLog = mrn => taskGet(mrn, 'consent');
+const consentToday = mrn => consentLog(mrn)?.at === isoOf(todaySerial());
 function openProto(mrn){
   const p = S.byMrn.get(mrn); const t = S.tables.patients; if (!p || t.cols.protocolexpdate == null) return toast('bad', 'Protocol Exp Date column not found on the Master Patient Tracker.');
+  const freqs = [...new Set([...(p.freq ? [p.freq] : []), ...PROTO_FREQS, 'Other'])], mgs = [...new Set([...(p.mg ? [p.mg] : []), ...PROTO_MGS])], st = ptStart(p);
+  const col = k => t.cols[k] == null ? '' : `<code>${esc(colLetterFor('patients', t.cols[k]))}</code> ${esc(t.headers[t.cols[k]].trim())}`;
   openModal(`<h2>Protocol renewed — ${esc(p.name)}</h2><div class="muted small">MRN ${esc(mrn)} · current protocol exp ${p.protoExp ? fmtD(p.protoExp, 'full') : '—'}</div>
-    <label class="lbl" for="protoDate">New protocol expiration date</label><input id="protoDate" type="date" class="fld" value="">
-    <div class="writes"><b>Will write to Master Patient Tracker row ${p.r + 3}:</b><div><code>${esc(colLetterFor('patients', t.cols.protocolexpdate))}</code> ${esc(t.headers[t.cols.protocolexpdate].trim())} = the date above</div></div>
-    <div class="small muted" style="margin-top:8px">The patient signs a fresh consent at their next visit (it’s on their appointment card that day).</div>
-    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="protoSave" data-m="${esc(mrn)}">Save date</button></div>`);
-  setTimeout(() => $('#protoDate')?.focus(), 30);
+    <div class="small" style="font-weight:800;margin-top:10px">Confirm the protocol on the tracker</div>
+    <div class="form2">
+      <div><label class="lbl" for="prFreq">Protocol (cadence)</label><select id="prFreq" class="fld" data-pr="1">${freqs.map(f => `<option ${f === p.freq ? 'selected' : ''}>${esc(f)}</option>`).join('')}</select></div>
+      <div><label class="lbl" for="prMg">Protocol mg</label><select id="prMg" class="fld" data-pr="1">${mgs.map(m => `<option ${m === p.mg ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
+      ${t.cols.txstartdate != null ? `<div><label class="lbl" for="prStart">Tx Start Date</label><input id="prStart" type="date" class="fld" data-pr="1" value="${st != null ? isoOf(st) : ''}"></div>` : ''}
+      <div><label class="lbl" for="protoDate">New protocol expiration date</label><input id="protoDate" type="date" class="fld" data-pr="1" value=""></div>
+    </div>
+    <label class="opt" style="margin-top:10px"><input type="checkbox" id="prConsent" data-pr="1"> The patient completed and signed the consent form</label>
+    <div class="small" style="font-weight:800;margin-top:10px">Medication Instructions for NextGen</div>
+    <div id="prInstr"></div>
+    <div class="writes"><b>Will write to Master Patient Tracker row ${p.r + 3}:</b><div>${col('protocolexpdate')} = the new date</div><div class="small muted">Only if you changed them: ${[col('txfrequency'), col('protocolmg'), col('txstartdate')].filter(Boolean).join(', ')}</div></div>
+    <div class="small muted" style="margin-top:8px">Saving logs the consent and tells ${esc(canonProv(p.provider) || 'the provider')} in Teams that the consent and protocol renewal are at the front desk for signature. After they sign, scan and upload it to NextGen, then tick “Consent scanned + uploaded” on today’s visit.</div>
+    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="protoSave" data-m="${esc(mrn)}">Save renewal</button></div>`);
+  protoRefresh(); setTimeout(() => $('#protoDate')?.focus(), 30);
+}
+function protoRefresh(){
+  const box = $('#prInstr'); if (!box) return;
+  const txt = medInstr($('#prMg')?.value, $('#prFreq')?.value);
+  box.innerHTML = txt ? `<div class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><code class="grow" style="white-space:normal">${esc(txt)}</code><button class="btn sm" data-act="copyTxt" data-v="${esc(txt)}" data-l="Medication Instructions">Copy</button></div>`
+    : '<div class="msg warn small">Pick the protocol cadence to build the Medication Instructions.</div>';
 }
 async function protoSave(mrn){
   const p = S.byMrn.get(mrn); const t = S.tables.patients; const d = fromIso($('#protoDate')?.value);
   if (d == null) return toast('warn', 'Enter the new expiration date.'); if (d <= todaySerial()) return toast('warn', 'The new expiration date should be in the future.');
-  if (await write('Saving protocol date…', () => S.store.update('patients', p.r, t.snap(p.r), [[t.cols.protocolexpdate, { date: d }]]), `Protocol for ${p.name} now expires ${fmtD(d, 'full')}.`)){
-    if (doseChgOpen(mrn)){ delete S.tasks[`${mrn}|doseChg`]; await S.store.setDoc('eskTasks', S.tasks); }   // the new protocol covers the dose change
-    closeModal(); render(); }
+  if (!$('#prConsent')?.checked) return toast('warn', 'Tick that the patient completed and signed the consent form.');
+  const mg = Math.round(+($('#prMg')?.value || 0)), fq = String($('#prFreq')?.value || '').trim(), stEl = $('#prStart'), st = stEl ? fromIso(stEl.value) : null, st0 = ptStart(p);
+  if (fq === 'Other') return toast('warn', 'Pick the protocol cadence (Other can’t go in the Medication Instructions).');
+  const cells = [[t.cols.protocolexpdate, { date: d }]];
+  if (t.cols.txfrequency != null && fq && fq !== p.freq) cells.push([t.cols.txfrequency, fq]);
+  if (t.cols.protocolmg != null && mg > 0 && mg !== p.mg) cells.push([t.cols.protocolmg, mg]);
+  if (stEl && st != null && st !== st0) cells.push([t.cols.txstartdate, { date: st }]);
+  if (await write('Saving protocol renewal…', () => S.store.update('patients', p.r, t.snap(p.r), cells), `Protocol for ${p.name} now expires ${fmtD(d, 'full')}. Consent logged.`)){
+    S.tasks = S.tasks || {};
+    if (doseChgOpen(mrn)) delete S.tasks[`${mrn}|doseChg`];   // the new protocol covers the dose change
+    S.tasks[`${mrn}|consent`] = { at: isoOf(todaySerial()), by: CFG.me || '', exp: isoOf(d), mg, freq: fq };
+    await S.store.setDoc('eskTasks', S.tasks);
+    closeModal(); render(); nfyConsent(mrn, d);
+  }
+}
+// Teams: the patient's provider (today's rendering provider if they're on today's list), LASFIR only.
+function nfyConsent(mrn, exp){
+  const p = S.byMrn.get(mrn), a = todayModel(todaySerial()).find(i => i.a.mrn === mrn)?.a;
+  const prov = canonProv(a ? provOfAppt(a) : p?.provider || ''); if (!prov) return toast('warn', 'No provider on the tracker for this patient, so Teams wasn’t told.');
+  const d = { notice: true, kind: 'consent', provider: prov, patient: lasfirOf(nm(mrn)), exp: fmtD(exp, 'full'), clinic: CFG.clinic || '', sentBy: CFG.me || '', bay: '', appt: '' };
+  if (!S.store?.live) return toast('ok', `Demo: would tell ${esc(prov)} in Teams: ${esc(d.patient)}: ${esc(consentMsg(d.exp))}`);
+  if (typeof sendVisitNotice !== 'function') return;
+  if (S.store.remote) return S.store.relayNotify?.(d);
+  return nfyNoticeNow(d);
 }
 function taskBtns(mrn, ns, np, nmd){
   const sd = taskGet(mrn, 'sched'), pd = taskGet(mrn, 'proto');
@@ -5192,7 +5244,7 @@ async function coPersist(checkout, quiet){
 const REMS_URL = 'https://spravatorems.com/Home/#Public';
 const DOC_ITEMS = [['tracker', 'ESK Tracker'], ['logs', 'Med logs'], ['tx', 'Tx report'], ['rems', 'REMS form']];
 const docGet = (key, t) => (S.docs || {})[key]?.[t] || null;
-const docItems = i => (visitGet(i.a.key)?.rescue || []).length ? [...DOC_ITEMS, ['medinv', 'PRN logged']] : DOC_ITEMS;
+const docItems = i => [...DOC_ITEMS, ...((visitGet(i.a.key)?.rescue || []).length ? [['medinv', 'PRN logged']] : []), ...(typeof consentToday === 'function' && consentToday(i.a.mrn) ? [['consent', 'Consent scanned + uploaded']] : [])];
 const todosFor = key => (S.docs || {})[key]?._x || [];   // the PCT's own to-dos for this visit
 function docState(i){
   const given = !!i.adminKit; const o = {}; const L = docItems(i); const X = todosFor(i.a.key);
@@ -9715,6 +9767,7 @@ document.addEventListener('input', e => {
   if (el.dataset.phc || el.dataset.phk || el.dataset.phg){ phInput(el); return; }   // Admin › Pharmacies draft
   if (el.dataset.cmc || el.dataset.cmg){ cmInput(el); return; }   // Admin › REMS and insurance draft
   if (el.dataset.prn && S.prn){ const [i, f] = el.dataset.prn.split('|'); if (S.prn.list[+i]) S.prn.list[+i][f] = el.value; }
+  if (el.dataset.pr) protoRefresh();
   if (el.dataset.rk && S.prn){ const [i, f] = el.dataset.rk.split('|'); if (S.prn.rk[+i]) S.prn.rk[+i][f] = el.value; }
   if (el.id === 'coText'){ const first = S.coEdit == null; S.coEdit = el.value; coAutosave(); if (first){ const en = $('#coEditNote'); if (en) en.innerHTML = EDIT_HINT; } }
   if (el.dataset.cv && S.co){ const [w, f] = el.dataset.cv.split('|'); const x = (S.co.vit = S.co.vit || {})[w] || (S.co.vit[w] = {}); x[f] = f === 'at' ? fromHHMM(el.value) : el.value.trim(); if (f !== 'at' && x.at == null && el.value.trim()){ x.at = nowMin(); const t = document.querySelector(`[data-cv="${w}|at"]`); if (t){ t.value = hhmm(x.at); qtShow(t); } } coAutosave(); if (S.coEdit == null) coRefresh(); }

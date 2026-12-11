@@ -8,6 +8,16 @@
       ]
     },
     {
+      "id": "2026-12-10-consent-renewal",
+      "date": "2026-12-10",
+      "bullets": [
+        "Changed: Protocol renewed… now asks you to confirm the protocol cadence, Protocol mg and Tx Start Date on the tracker. Change any of them from the drop-downs; only what you change is written.",
+        "New: it builds the NextGen Medication Instructions (“Patient self-administers 84mg Spravato intranasally twice weekly under provider supervision.”) with a Copy button.",
+        "New: tick that the patient completed and signed the consent form. Saving logs it and tells the provider in Teams: “Protocol renewed to [date]. Consent form ready for provider signature at front desk.”",
+        "New: that day’s visit gets a “Consent scanned + uploaded” checklist item. The visit isn’t Done until it’s ticked."
+      ]
+    },
+    {
       "id": "2026-12-10-vitals-spacing",
       "date": "2026-12-10",
       "bullets": [
