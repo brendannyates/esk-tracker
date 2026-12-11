@@ -13,7 +13,7 @@ const CH = new Map(); { let cur = null;
 const chunk = n => { assert(CH.has(n), 'top-level definition not found: ' + n); return CH.get(n).join('\n'); };
 const a0 = app.indexOf('// ---------- pharmacy transfers and refills'), a1 = app.indexOf('// ---------- end pharmacy logic ----------');
 assert(a0 > 0 && a1 > a0, 'pharmacy block markers');
-const NEED = ['esc', 'MS', 'ymd', 'todaySerial', 'sDate', 'dowOf', 'DOW', 'fmtD', 'isoOf', 'fromIso', 'fmtT', 'mrnKey', 'pharmOf', 'PH_LABEL', 'PS', 'nowMin', 'pendingAppt',
+const NEED = ['esc', 'MS', 'ymd', 'todaySerial', 'sDate', 'dowOf', 'DOW', 'fmtD', 'isoOf', 'fromIso', 'fmtT', 'mrnKey', 'pharmOf', 'PH_LABEL', 'PS', 'besseKitMg', 'nowMin', 'pendingAppt',
   'parseRate', 'freqRate', 'fifo', 'genoaModel', 'apptInfo', 'nm'];
 
 // pinned clock: Tue 2026-11-03 15:00 UTC (11/3 local from UTC-12 to UTC+8)

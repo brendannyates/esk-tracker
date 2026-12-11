@@ -1,6 +1,13 @@
 {
   "updates": [
     {
+      "id": "2026-12-11-besse-28-as-56",
+      "date": "2026-12-11",
+      "bullets": [
+        "Changed: Besse doesn’t carry 28 mg kits, so a Besse patient whose protocol is 56 mg or under now counts as a 56 mg kit in the weekly Besse order, in kit assignment and in the order plan. The order list shows the protocol dose beside it, e.g. “56 (protocol 28)”. The visit still shows the patient’s protocol dose."
+      ]
+    },
+    {
       "id": "2026-12-10-luma-cloud",
       "date": "2026-12-10",
       "bullets": [
