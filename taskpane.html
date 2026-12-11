@@ -8220,6 +8220,18 @@ function rxList(){
     if (!PS(p.pharm) || toStock) continue; seen.add(p.mrn); out.push(rxState(p)); }
   return out.sort((a, b) => a.rank - b.rank || (a.reqBy ?? 1e9) - (b.reqBy ?? 1e9) || String(nm(a.p.mrn)).localeCompare(String(nm(b.p.mrn))));
 }
+// Bulk transfer for patients confirmed to move: the selected pharmacy's benefits response becomes eligible (unless it already is),
+// Transfer turns on, and when the pharmacy's start date has come the tracker's Pharmacy is rewritten in the same step.
+function phxBulkPlan(to, mrns){
+  const ph = phById(to), ok = phCfg().classes.find(c => c.ok === true), rows = [], skip = [];
+  for (const mrn of mrns){ const p = S.byMrn.get(mrn); if (!p){ skip.push({ mrn, why: 'not on the patient tracker' }); continue; }
+    const s = phxState(p), r = s.xf.resp?.[to] || {};
+    if (s.st === 'moved') skip.push({ mrn, why: s.label });
+    else if (!s.better.some(x => x.id === to)) skip.push({ mrn, why: `already at ${s.cur?.name || 'a pharmacy'} (same or higher choice)` });
+    else if (s.xf.on && s.xf.to === to) skip.push({ mrn, why: `already transferring to ${ph?.name || to}` });
+    else rows.push({ mrn, s, was: phCls(r.cls), from: s.xf.on && s.to ? s.to.name : '' }); }
+  return { to, ph, ok, rows, skip, start: phStart(ph) };
+}
 // ---------- end pharmacy logic ----------
 // ---------- REMS enrollment, prescribers, BIDF and coverage changes (no Excel calls; tests/compliance.test.js runs this block in Node) ----------
 // Config (Settings › Admin › REMS and insurance): eskShared.rems = { prescribers: [{ id, name, cred, npi, delegates: [technician names], delAt }],
@@ -8380,13 +8392,13 @@ function phxHTML(){
   const progs = R.filter(ph => st.some(s => s.st === 'on' && s.to?.id === ph.id)).map(ph => { const n = st.filter(s => s.st === 'on' && s.to?.id === ph.id).length, s0 = phStart(ph);
     return `<div class="small"><b>${esc(ph.name)}</b>: ${n} transferring · ${s0 != null ? `start ${fmtD(s0, 'full')}` : '<span class="tag warn">no start date</span>'}${ph.orderDow != null && ph.orderDow !== '' ? ` · orders ${PHX_DOW[+ph.orderDow]}` : ''}${ph.shipDays != null && ph.shipDays !== '' ? `, ships in ${ph.shipDays} d` : ''}</div>`; }).join('');
   return `<section class="card"><div class="inv-ch"><h3>Specialty-pharmacy patients ${tag('', String(pts.length))}</h3></div>
-    <p class="small muted">Preference: ${R.map(ph => esc(ph.name)).join(', then ')}. A patient can move to a pharmacy ahead of the one they use now once it says their benefits allow it. Turn on <b>Transfer</b> for each patient who should move: from the pharmacy's start date, their visits are ordered from it.</p>
+    <p class="small muted">Preference: ${R.map(ph => esc(ph.name)).join(', then ')}. A patient can move to a pharmacy ahead of the one they use now once it says their benefits allow it. Turn on <b>Transfer</b> for each patient who should move, or tick several and use <b>Confirm transfer…</b>: from the pharmacy's start date, their visits are ordered from it.</p>
     ${phTiles([[sub, 'Rx submitted'], [cnt('wait'), 'waiting on a response', cnt('wait') ? 'warn' : ''], [cnt('decide'), 'eligible, not decided', cnt('decide') ? 'warn' : ''], [cnt('on'), 'transferring', ''], [cnt('stay') + cnt('none'), 'staying'], [cnt('moved'), 'moved']])}
     ${progs ? `<div style="margin-top:10px">${progs}</div>` : ''}</section>
   ${ready.length ? `<section class="card"><div class="inv-ch"><h3>Update the patient tracker ${tag('warn', String(ready.length))}</h3><button class="btn primary sm" data-act="phxApply">Write new pharmacy…</button></div><p class="small muted">${ready.length} transferring patient${ready.length === 1 ? ' has' : 's have'} reached the start date. Writing the new pharmacy to the Master Patient Tracker makes every screen use it.</p></section>` : ''}
   <section class="card"><div class="ph-bar"><input class="fld" type="search" id="phq" data-input="phq" placeholder="Search by LASFIR or MRN" value="${esc(S.phq || '')}" aria-label="Search transfer patients" autocomplete="off">
     <label class="check"><input type="checkbox" data-phall ${S.phAll ? 'checked' : ''}><span class="l">Show moved</span></label><span class="grow"></span>
-    <label class="small muted" for="phSubTo">Mark Rx submitted to</label><select id="phSubTo" class="fld" style="max-width:170px">${R.map(ph => `<option value="${esc(ph.id)}" ${S.phSubTo === ph.id ? 'selected' : ''}>${esc(ph.name)}</option>`).join('')}</select><button class="btn sm" data-act="phxSubmit" ${sel.size ? '' : 'disabled'}>Mark ${sel.size || ''} today</button></div>
+    <label class="small muted" for="phSubTo">${sel.size ? `${sel.size} selected →` : 'Select patients →'}</label><select id="phSubTo" class="fld" style="max-width:170px">${R.map(ph => `<option value="${esc(ph.id)}" ${S.phSubTo === ph.id ? 'selected' : ''}>${esc(ph.name)}</option>`).join('')}</select><button class="btn sm" data-act="phxSubmit" ${sel.size ? '' : 'disabled'}>Rx submitted today</button><button class="btn sm primary" data-act="phxBulk" ${sel.size ? '' : 'disabled'}>Confirm transfer…</button></div>
     ${show.length ? `<div class="tw"><table class="t rt"><thead><tr><th class="inv-cb"><input type="checkbox" data-phselall ${show.length && show.every(s => sel.has(s.p.mrn)) ? 'checked' : ''} aria-label="Select all"></th><th>Patient</th><th>Insurance</th><th>Now</th>${RC.map(ph => `<th>${esc(ph.name)}</th>`).join('')}<th>Status</th><th>Transfer</th><th></th></tr></thead><tbody>
       ${show.map(s => `<tr><td data-l="Select" class="inv-cb"><input type="checkbox" data-phsel="${esc(s.p.mrn)}" ${sel.has(s.p.mrn) ? 'checked' : ''} aria-label="Select ${esc(nm(s.p.mrn))}"></td>
         <td data-l="Patient"><b>${esc(nm(s.p.mrn))}</b> <span class="small muted">${esc(s.p.mrn)}</span>${s.p.status ? `<div class="small muted">${esc(s.p.status)}${s.p.freq ? ' · ' + esc(s.p.freq) : ''}</div>` : ''}</td>
@@ -8455,10 +8467,40 @@ async function phxSubmit(){
   finally { busy(false); S._selfWriteAt = Date.now(); }
   S.phSel.clear(); await reload(true); toast('ok', `Marked ${n} as submitted to ${esc(phName(to))}${n < L.length ? ` (${L.length - n} skipped: already at or ahead of it)` : ''}.`);
 }
+function openPhxBulk(){
+  const to = $('#phSubTo')?.value, L = [...(S.phSel || [])]; if (!to || !L.length) return; if (!CFG.me) return askWho();
+  const x = S.phBulk = phxBulkPlan(to, L), T = todaySerial(), now = x.start != null && x.start <= T;
+  if (!x.ok) return toast('warn', 'No benefits response is marked eligible in Settings › Admin › Pharmacies.');
+  const nm0 = esc(x.ph?.name || to);
+  openModal(`<h2>Confirm transfer to ${nm0}</h2>
+    <p class="small muted">Only for patients confirmed to move. ${x.start == null ? `<span class="tag warn">${nm0} has no start date</span> Ordering stays with the current pharmacy until one is set in Settings › Admin › Pharmacies.`
+      : now ? `${nm0} started ${fmtD(x.start, 'full')}, so their visits are ordered from it right away.` : `Visits from ${fmtD(x.start, 'full')} on are ordered from ${nm0}; earlier ones stay with the current pharmacy.`}</p>
+    ${x.rows.length ? `<div class="tw"><table class="t rt"><thead><tr><th>Patient</th><th>Now</th><th>${nm0} response</th></tr></thead><tbody>${x.rows.map(r => `<tr><td data-l="Patient"><b>${esc(nm(r.mrn))}</b> <span class="small muted">${esc(r.mrn)}</span></td><td data-l="Now">${esc(r.s.cur?.name || '—')}${r.from ? ` <span class="small muted">(was transferring to ${esc(r.from)})</span>` : ''}</td>
+      <td data-l="Response">${r.was?.ok === true ? tag('ok', r.was.label) : `${r.was ? tag(r.was.ok === false ? 'warn' : 'info', r.was.label) + ' → ' : ''}${tag('ok', x.ok.label)}`}</td></tr>`).join('')}</tbody></table></div>` : '<div class="msg info">None of the selected patients can be transferred to this pharmacy.</div>'}
+    ${x.skip.length ? `<details class="small" style="margin-top:8px"><summary>${x.skip.length} skipped</summary>${x.skip.map(s => `<div>${esc(nm(s.mrn))} · ${esc(s.why)}</div>`).join('')}</details>` : ''}
+    <div class="writes" style="margin-top:10px"><b>Will write to the workbook:</b><div><code>${esc(PHX_SHEET)}</code> ${nm0} response “${esc(x.ok.label)}” dated today and Transfer on, for ${x.rows.length} patient${x.rows.length === 1 ? '' : 's'}</div>
+      ${now && x.rows.length ? `<label class="check" style="margin-top:6px"><input type="checkbox" id="phBulkMpt" checked><span class="l">Also write ${nm0} to Pharmacy on the Master Patient Tracker now</span></label>` : ''}</div>
+    <div class="row" style="margin-top:12px;justify-content:flex-end"><button class="btn ghost" data-act="close">Cancel</button><button class="btn primary" data-act="phxBulkGo" ${x.rows.length ? '' : 'disabled'}>Transfer ${x.rows.length} patient${x.rows.length === 1 ? '' : 's'}</button></div>`, true);
+}
+async function phxBulkGo(){
+  const x = S.phBulk; if (!x || !x.rows.length) return; if (!CFG.me) return askWho();
+  const mpt = !!$('#phBulkMpt')?.checked, day = isoOf(todaySerial()), saved = new Set();
+  busy(`Transferring ${x.rows.length} to ${x.ph?.name || x.to}…`);
+  try { for (const r of x.rows){ const p = S.byMrn.get(r.mrn);
+    const rec = JSON.parse(JSON.stringify(phxRec(r.mrn))), xf = rec.xf = rec.xf || {}; xf.resp = xf.resp || {};
+    const cur = xf.resp[x.to] || {}; if (phCls(cur.cls)?.ok !== true) xf.resp[x.to] = { ...cur, cls: x.ok.id, at: day };
+    xf.on = true; xf.to = x.to;
+    await S.store.savePharm(r.mrn, phxRow(r.mrn, rec, { name: nm(r.mrn), cur: p?.pharmName || '', now: new Date().toISOString().slice(0, 16).replace('T', ' '), by: CFG.me || '' })); saved.add(r.mrn); } }
+  catch (e){ console.error(e); toast('bad', esc(e.message || String(e))); }
+  finally { busy(false); S._selfWriteAt = Date.now(); }
+  S.phBulk = null; S.phSel.clear(); closeModal(); await reload(true);
+  toast(saved.size === x.rows.length ? 'ok' : 'warn', `Transferring ${saved.size} of ${x.rows.length} to ${esc(x.ph?.name || x.to)}.`);
+  if (mpt && saved.size){ const a = phxApplyPlan(saved); if (a?.items.length){ S.phApply = a; await phxApplyGo(); } }
+}
 // Rewrite Pharmacy on the Master Patient Tracker for transferring patients past the start date, then mark them moved.
-function phxApplyPlan(){
+function phxApplyPlan(only){
   const t = S.tables.patients, c = t?.cols.pharmacy, T = todaySerial(); if (c == null) return null;
-  const ready = phxCandidates().map(phxState).filter(s => s.st === 'on' && s.start != null && s.start <= T && s.to), items = [];
+  const ready = phxCandidates().map(phxState).filter(s => s.st === 'on' && s.start != null && s.start <= T && s.to && (!only || only.has(s.p.mrn))), items = [];
   const refv = ph => (S.ref.pharmacy || []).find(v => phMatch(v)?.id === ph.id) || ph.name;
   for (const s of ready) t.values.forEach((_, r) => { if (mrnKey(t.get(r, 'mrn')) !== s.p.mrn || t.isFormula(r, c)) return; items.push({ r, snap: t.snap(r), changes: [[c, refv(s.to)]], s, from: String(t.get(r, 'pharmacy') ?? ''), to: refv(s.to) }); });
   const names = [...new Set(items.map(i => i.to))], missing = names.filter(n => !(S.ref.pharmacy || []).includes(n));
@@ -8619,6 +8661,8 @@ Object.assign(ACT_PHARM, {
   phxEdit: el => openPhxEdit(el.dataset.m),
   phxSave: el => phxSave(el.dataset.m),
   phxSubmit: () => phxSubmit(),
+  phxBulk: () => openPhxBulk(),
+  phxBulkGo: () => phxBulkGo(),
   phxApply: () => openPhxApply(),
   phxApplyGo: () => phxApplyGo(),
   phOrder: el => phOrder(el.dataset.p, el.dataset.d),
