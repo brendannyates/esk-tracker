@@ -1,6 +1,14 @@
 {
   "updates": [
     {
+      "id": "2026-12-11-bulk-pharmacy-transfer",
+      "date": "2026-12-11",
+      "bullets": [
+        "New: Meds › Pharmacies › Transfers: tick the patients confirmed to move, pick the pharmacy and press Confirm transfer…. One step marks them eligible and turns on Transfer. If the pharmacy’s start date has passed, it also writes the new pharmacy to the Master Patient Tracker.",
+        "Changed: the selection bar’s Rx button now reads “Rx submitted today”."
+      ]
+    },
+    {
       "id": "2026-12-10-luma-cloud",
       "date": "2026-12-10",
       "bullets": [

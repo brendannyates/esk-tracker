@@ -29,7 +29,7 @@ function make({ P = [], A = [], K = [], phx = new Map(), cfg = CFG0 } = {}){
   const C = { Date: FixedDate, console };
   vm.createContext(C);
   Object.assign(C, { S: { P, A, K, byMrn: new Map(P.map(p => [p.mrn, p])), phx, shared: { pharm: cfg }, freqRate: {}, win: { from: T, to: T + 30 } } });
-  vm.runInContext(NEED.map(chunk).join('\n') + '\n' + app.slice(a0, a1) + '\nObject.assign(globalThis, { phCfg, phById, phMatch, phIsStock, phOrderBy, parsePhxRows, phxRow, mergePhx, phxCandidates, phxState, phxRoute, phxPlan, phxCadence, phxCounts, rxUsed, rxState, rxList, apptInfo, PHX_COLS, PHX_DEF });', C);
+  vm.runInContext(NEED.map(chunk).join('\n') + '\n' + app.slice(a0, a1) + '\nObject.assign(globalThis, { phCfg, phById, phMatch, phIsStock, phOrderBy, parsePhxRows, phxRow, mergePhx, phxCandidates, phxState, phxRoute, phxPlan, phxCadence, phxCounts, rxUsed, rxState, rxList, apptInfo, phxBulkPlan, PHX_COLS, PHX_DEF });', C);
   return C;
 }
 const pt = (mrn, pharmName, o = {}) => ({ mrn, name: 'ZZT' + mrn.slice(-3), status: 'Active', pharm: /besse/i.test(pharmName) ? 'BESSE' : /genoa/i.test(pharmName) ? 'GENOA' : pharmName ? 'OTHER' : '', pharmName, mg: 84, freq: '1x per week', provider: 'Provider Alpha', insurance: 'Plan A', ...o });
@@ -198,5 +198,16 @@ t('counts by benefit: per ranked pharmacy, who could move there and each respons
   const b = C.phxCounts().find(x => x.ph.id === 'besse'), a = C.phxCounts().find(x => x.ph.id === 'advantage');
   assert.strictEqual(b.n, 3); assert.strictEqual(b.sub, 2); assert.strictEqual(b.none, 2); assert.strictEqual(b.by.find(x => x.c.id === 'cov').n, 1);
   assert.strictEqual(a.n, 2);   // the Advantage patient isn't counted for Advantage
+});
+t('bulk transfer: confirmed patients move together; moved, at-or-ahead and already-transferring are skipped', () => {
+  const P = [pt('900241', 'Genoa'), pt('900242', 'Advantage'), pt('900243', 'Besse'), pt('900244', 'Genoa'), pt('900245', 'Genoa')];
+  const phx = new Map([['900244', { xf: { on: true, to: 'besse' } }], ['900245', { xf: { resp: { besse: { cls: 'dec' } }, done: { at: '2026-11-01', to: 'advantage' } } }]]);
+  const C = make({ P, phx });
+  const x = C.phxBulkPlan('besse', ['900241', '900242', '900243', '900244', '900245', '900299']);
+  deq(x.rows.map(r => r.mrn), ['900241', '900242']);
+  deq(x.skip.map(s => s.mrn), ['900243', '900244', '900245', '900299']);
+  assert.strictEqual(x.ok.id, 'cov'); assert.strictEqual(iso(x.start), '2026-12-01');
+  const y = C.phxBulkPlan('advantage', ['900241', '900244']);   // switching a patient already headed to Besse is allowed (shows "was transferring")
+  deq(y.rows.map(r => [r.mrn, r.from]), [['900241', ''], ['900244', 'Besse']]);
 });
 console.log(`${n} passed`);
