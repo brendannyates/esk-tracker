@@ -5216,7 +5216,7 @@ async function lumaPull(auto){
       const req = lumaReq(isoOf(todaySerial()), vis.map(v => v.prov), skip);
       if (!req.providers.length){ if (!auto) toast('info', 'No visits today to check in Luma.'); return; }
       S._lumaSkip = { day: req.date, rows: (S.lumaDoc?.rows || []).filter(x => skip.includes(x.appt)) };
-      let r; try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ tracker: 'ESK', feed: 'luma-checkin', ...req }) }); }
+      let r; try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ event: 'esk-checkin', chatId: '', tracker: 'ESK', feed: 'luma-checkin', ...req }) }); }   // the Clinic Call Alerts flow's "esk-checkin" case; chatId '' because that flow initialises it as a string
       catch (e){ return fail('Couldn’t reach the Luma check-in feed. Check you’re online, then try again.', e); }
       if (!r.ok) return fail('The Luma check-in feed didn’t answer. Ask an admin to check the flow’s run history.', 'HTTP ' + r.status);
       j = lumaParse(await r.text());
@@ -9286,7 +9286,7 @@ function lumaCardHTML(){
   if (S.nfy.missing.includes('tblNotifyConfig')) return head + '<p class="small">The URL is saved in the same Settings sheet table as the Teams flow URL. Set up Teams notifications first.</p></section>';
   const u = String(S.nfy.config[LUMA_URL_KEY] || '').trim(), ok = !!u && nfyFlowOk(u);
   return head + `<div class="set-f wide"><label class="lbl" for="lumaUrl">Luma check-in URL <span class="muted">(${ok ? 'saved, not shown' : u ? 'what’s saved isn’t a flow URL' : 'not set'})</span></label><div class="row"><input id="lumaUrl" class="fld grow" type="password" placeholder="${ok ? '•••• saved. Paste a new one to replace it' : 'https://…powerplatform.com/…'}" autocomplete="off" spellcheck="false"><button class="btn" data-act="lumaUrlSave">Save</button></div></div>
-    <p class="small muted">The HTTP URL from the ESK Luma Check-in flow’s trigger. While there are visits today, the tracker asks it every ${LUMA_EVERY_MS / 60000} minutes; the flow reads Luma directly (nothing runs on anyone’s PC). Visits pair with Luma by MRN, or by clinician and time, and the LASFIR has to match.</p>${pull}${last}</section>`;
+    <p class="small muted">The HTTP URL from the Clinic Call Alerts flow’s trigger (its “esk-checkin” case). While there are visits today, the tracker asks it every ${LUMA_EVERY_MS / 60000} minutes for today’s Luma check-ins. Visits pair with Luma by MRN, or by clinician and time, and the LASFIR has to match.</p>${pull}${last}</section>`;
 }
 // Settings › Eligibility feed: the flow URL is a tblNotifyConfig row (EligibilityFeedUrl), saved and checked like WebhookUrl.
 function eligCardHTML(){
