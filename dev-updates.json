@@ -1,6 +1,14 @@
 {
   "updates": [
     {
+      "id": "2026-12-11-cancel-before-vitals",
+      "date": "2026-12-11",
+      "bullets": [
+        "Changed: Patient cancelled… is for last-minute cancellations, reschedules and no-shows, and is only offered until initial vitals are recorded. It still tells the provider in Teams. “Not proceeding” is gone.",
+        "Changed: Schedule table: the first column is now “Alerts” with a count of that day’s visits that have an alert, and Time sits to its right."
+      ]
+    },
+    {
       "id": "2026-12-11-madrs-once",
       "date": "2026-12-11",
       "bullets": [
