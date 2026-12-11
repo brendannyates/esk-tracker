@@ -1425,7 +1425,7 @@ function benLine(o){
 // {"tracker":"ESK","feed":"luma-checkin"}. The rules live here: which items are copay / measures / consent & forms, and what
 // shows before the patient is roomed (status only) versus once they're in the chair (in-clinic tasks, done before discharge).
 const LUMA_URL_KEY = 'LumaCheckinUrl';
-const LUMA_EVERY_MS = 10 * 60000, LUMA_STALE_MS = 45 * 60000;
+const LUMA_EVERY_MS = 15 * 60000, LUMA_STALE_MS = 45 * 60000;
 const LUMA_DONE = /^(completed|complete|done|submitted)$/i;
 const LUMA_GROUPS = [['copay', 'Copay', /pay link|pay form|luma pay|payment/i],
   ['measures', 'Measures', /phq|gad|cross-cutting|madrs|pcl|bocs|measure/i], ['forms', 'Consent & forms', /./]];
@@ -1436,13 +1436,60 @@ function lumaParse(text){
   let j = text; if (typeof j === 'string'){ try { j = JSON.parse(j); } catch { return null; } }
   if (j && typeof j.body === 'string') return lumaParse(j.body);
   if (j && j.body && typeof j.body === 'object' && Array.isArray(j.body.rows)) j = j.body;
-  return j && Array.isArray(j.rows) && /^esk-luma-checkin v1\b/.test(String(j.contract || '')) ? j : null;
+  if (!j || !Array.isArray(j.rows)) return null;
+  const c = String(j.contract || '');
+  if (/^esk-luma-checkin v2\b/.test(c)) return { ...j, rows: j.rows.map(r => lumaRowV2(r, j.date)) };
+  return /^esk-luma-checkin v1\b/.test(c) ? j : null;
 }
 // Map "<MRN digits>|YYYY-MM-DD" -> row, only for this tracker's MRNs (Luma MRN = NextGen Per Nbr = tracker MRN).
 function lumaIndex(j, mrns){
   const keep = new Set([...(mrns || [])].map(eligKey).filter(Boolean)), m = new Map();
   for (const r of j?.rows || []){ const k = eligKey(r.per); if (!k || !keep.has(k)) continue; const key = k + '|' + r.date; if (!m.has(key)) m.set(key, r); }
   return m;
+}
+// v2: the "ESK Luma Check-in" cloud flow reads Luma live when the pane asks (no PC job). Luma's ESK event types
+// (NextGen's EFU is "Esketamine Follow Up"); the flow queries each id the pane sends.
+const LUMA_TYPES = { '69604369f4c3d51bb89e2c7f': 'Follow Up', '6960436ff4c3d51bb89e382d': 'Tx Start', '69604369f4c3d51bb89e2c6d': 'Daily Tx' };
+const LUMA_PAID = /^(paid|succeeded|captured|settled|complete|completed)$/i;
+const LUMA_DEAD = /^(cancell?ed|no-?show|deleted)$/i;
+const lumaProv = s => String(s ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+const lumaMin = iso => { const d = new Date(iso); return iso && !isNaN(d) ? d.getHours() * 60 + d.getMinutes() : null; };
+// What the pane posts: today's bounds in clinic time (as UTC), the ESK types, today's clinicians as NextGen spells them
+// (Luma carries the same name), and appointments it no longer needs (complete in Luma, or discharged).
+function lumaReq(day, provs, skip){
+  const [y, mo, d] = String(day).split('-').map(Number), lo = new Date(y, mo - 1, d), hi = new Date(y, mo - 1, d + 1);
+  return { contract: 'esk-luma-checkin v2', date: day, from: lo.toISOString(), to: hi.toISOString(), types: Object.keys(LUMA_TYPES),
+    providers: [...new Set((provs || []).map(lumaProv).filter(Boolean))], skip: [...new Set(skip || [])] };
+}
+// One flow row (raw Luma checklists and billing charges, trimmed by the flow) -> the v1 row shape the rest of the pane reads.
+function lumaRowV2(r, day){
+  const nm = i => String((i?.name && typeof i.name === 'object' ? i.name.en : i?.name) ?? '').trim();
+  const lists = (r?.lists || []).filter(c => c && !c.deleted).map(c => ({ name: String(c.name ?? ''), status: String(c.status ?? ''),
+    items: (c.items || []).filter(i => i && i.visible !== false).map(i => ({ n: nm(i), s: String(i.status ?? '') })).filter(i => i.n) }));
+  const paid = (r?.charges || []).filter(c => c && !c.deleted && LUMA_PAID.test(String(c.status ?? ''))).reduce((s, c) => s + (+c.amount || 0), 0);
+  const cp = r?.copay == null || r.copay === '' || !isFinite(+r.copay) ? null : Math.round(+r.copay);
+  return { appt: String(r?.appt ?? ''), per: String(r?.per ?? ''), lasfir: String(r?.lasfir ?? '').toUpperCase(), date: day, min: lumaMin(r?.at),
+    prov: lumaProv(r?.prov), type: LUMA_TYPES[r?.type] || String(r?.type ?? ''), status: String(r?.status ?? ''), copayCents: cp, paidCents: paid, lists };
+}
+// Pair today's visits with Luma rows. visits: [{ key, mrn, lasfir, prov, min, isStart }].
+// 1) Same Per Nbr (= tracker MRN), and the LASFIR agrees. A Per Nbr match with a different LASFIR is flagged, never shown.
+// 2) No Per Nbr match: same clinician, same kind (Tx Start or follow-up), within 20 min, same LASFIR, and only one such row.
+// A Luma LASFIR with accents or other non A-Z letters can't be compared reliably, so it doesn't block a Per Nbr match.
+function lumaMatch(rows, visits){
+  const m = new Map(), off = [], used = new Set(), U = x => String(x ?? '').toUpperCase();
+  const live = (rows || []).filter(r => r && !LUMA_DEAD.test(String(r.status || '')));
+  const same = (r, v) => !r.lasfir || !v.lasfir || /[^A-Z]/.test(U(r.lasfir)) || U(r.lasfir) === U(v.lasfir);
+  for (const v of visits || []){
+    const k = eligKey(v.mrn), r = k && live.find(x => !used.has(x.appt) && eligKey(x.per) === k); if (!r) continue;
+    used.add(r.appt); if (same(r, v)) m.set(v.key, r); else off.push({ key: v.key, appt: r.appt });
+  }
+  for (const v of visits || []){
+    if (m.has(v.key) || off.some(o => o.key === v.key) || !v.lasfir || v.min == null) continue;
+    const c = live.filter(r => !used.has(r.appt) && r.prov && r.prov === lumaProv(v.prov) && r.min != null && Math.abs(r.min - v.min) <= 20
+      && (r.type === 'Tx Start') === !!v.isStart && r.lasfir && U(r.lasfir) === U(v.lasfir));
+    if (c.length === 1){ m.set(v.key, c[0]); used.add(c[0].appt); }
+  }
+  return { m, off };
 }
 // One visit's check-in: every item once, its group, done in Luma or ticked in clinic (v.ck: copay is one tick for the group).
 // phase: 'pre' = not roomed yet (status only), 'clinic' = roomed, 'post' = discharged.
@@ -2663,6 +2710,7 @@ function derive(){
     const hold = /^\s*hold/i.test(ev);
     const marked = !!(S.cancel || {})[key];   // cancelled in the tracker before the next NextGen list shows it
     A.push({ r, key, mrn, patient: String(ta.get(r,'patient') ?? ''), date, time, event: ev, dose: num(ta.get(r,'dose')), status: marked ? 'Cancelled' : st, hold, marked, rendering: canonProv(ta.get(r,'rendering') ?? ta.get(r,'renderingprovider') ?? ta.get(r,'provider')),
+      rawProv: String(ta.get(r,'rendering') ?? ta.get(r,'renderingprovider') ?? ta.get(r,'provider') ?? '').trim(),   // as NextGen (and Luma) spell it, for the Luma pairing
       cancelled: marked || /cancel/i.test(st), active: !marked && !hold && !/no.?show|cancel|resched|delet/i.test(st), isStart: /start/i.test(ev), isEFU: /follow|efu/i.test(ev) });
     const mv = (S.visit || {})[key]?.mv; const a = A[A.length - 1];   // moved in the tracker (card › edit): new time and/or clinician; the key keeps the NextGen time
     if (mv){ a.origTime = a.time; a.origRendering = a.rendering; if (mv.time != null) a.time = mv.time; if (mv.prov) a.rendering = canonProv(mv.prov); a.moved = true; }
@@ -5101,12 +5149,18 @@ function coLeaveHTML(){
 }
 // ---------- Luma check-in: the feed in the workbook, the pill and the in-clinic tasks ----------
 // The pane pulls the feed (lumaPull) and saves this tracker's rows as the shared eskLuma setting, so full screen and ESK Bays see them.
+// Today's visits as the pairing sees them: NextGen time and clinician (not a move made in the tracker), LASFIR from the tracker.
+function lumaVisits(){
+  return todayModel(todaySerial()).filter(i => i?.a && !i.a.test).map(i => ({ key: i.a.key, mrn: i.a.mrn, lasfir: lasfirOf(nm(i.a.mrn)),
+    prov: i.a.rawProv || i.a.origRendering || i.a.rendering, min: i.a.origTime ?? i.a.time, isStart: !!i.a.isStart }));
+}
 function lumaIdx(){
   const d = S.lumaDoc; if (!d || !Array.isArray(d.rows)) return null;
-  if (S._lumaIdx?.d !== d) S._lumaIdx = { d, m: lumaIndex(d, d.rows.map(r => r.per)) };
+  if (d.date && d.date !== isoOf(todaySerial())) return null;
+  if (S._lumaIdx?.d !== d || S._lumaIdx?.A !== S.A) S._lumaIdx = { d, A: S.A, ...lumaMatch(d.rows, lumaVisits()) };
   return S._lumaIdx.m;
 }
-const lumaFor = i => { const m = lumaIdx(); return m && i?.a ? lumaState(m.get(eligKey(i.a.mrn) + '|' + isoOf(todaySerial())), visitGet(i.a.key)) : null; };
+const lumaFor = i => { const m = lumaIdx(); return m && i?.a ? lumaState(m.get(i.a.key), visitGet(i.a.key)) : null; };
 const lumaOpenFor = i => { const s = lumaFor(i); return !!s && s.phase !== 'pre' && !s.complete; };
 function lumaAsOf(){
   const at = Date.parse(S.lumaDoc?.generatedAt || ''); if (!at) return '';
@@ -5156,14 +5210,23 @@ async function lumaPull(auto){
       const url = String(cfg[LUMA_URL_KEY] || '').trim();
       if (!url || !nfyFlowOk(url)) return auto ? undefined : fail(url ? 'The saved Luma check-in URL isn’t a flow URL. An admin can paste it again in Settings.' : 'No Luma check-in URL yet. An admin adds it in Settings › Luma check-in.');
       if (!auto) busy('Getting Luma check-in…');
-      let r; try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ tracker: 'ESK', feed: 'luma-checkin' }) }); }
+      // Ask only for what's still moving: complete-in-Luma and discharged visits keep the row from the last pull.
+      const vis = lumaVisits(), cur = lumaIdx() || new Map();
+      const skip = vis.map(v => { const row = cur.get(v.key), s = row && lumaState(row, visitGet(v.key)); return row && (visitGet(v.key)?.out || s?.lumaComplete) ? row.appt : ''; }).filter(Boolean);
+      const req = lumaReq(isoOf(todaySerial()), vis.map(v => v.prov), skip);
+      if (!req.providers.length){ if (!auto) toast('info', 'No visits today to check in Luma.'); return; }
+      S._lumaSkip = { day: req.date, rows: (S.lumaDoc?.rows || []).filter(x => skip.includes(x.appt)) };
+      let r; try { r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify({ tracker: 'ESK', feed: 'luma-checkin', ...req }) }); }
       catch (e){ return fail('Couldn’t reach the Luma check-in feed. Check you’re online, then try again.', e); }
       if (!r.ok) return fail('The Luma check-in feed didn’t answer. Ask an admin to check the flow’s run history.', 'HTTP ' + r.status);
       j = lumaParse(await r.text());
       if (!j) return fail('The Luma check-in feed sent something that isn’t the check-in file. Nothing was changed.', 'unreadable answer');   // never log the content: it holds patient data
     }
-    const keep = new Set(S.P.map(p => eligKey(p.mrn)).filter(Boolean));
-    const doc = { generatedAt: j.generatedAt, date: j.date, pulledAt: new Date().toISOString(), rows: j.rows.filter(r => keep.has(eligKey(r.per))) };
+    // Keep only rows that pair with one of today's visits (Per Nbr + LASFIR, or clinician + time + LASFIR), plus the skipped ones.
+    const kept = S.store.live && S._lumaSkip?.day === j.date ? S._lumaSkip.rows.filter(x => !j.rows.some(y => y.appt === x.appt)) : [];
+    const pair = lumaMatch([...j.rows, ...kept], lumaVisits());
+    const doc = { generatedAt: j.generatedAt, date: j.date, pulledAt: new Date().toISOString(), rows: [...new Set(pair.m.values())], off: pair.off.length };
+    if (pair.off.length) console.warn(`Luma check-in: ${pair.off.length} visit(s) had a Per Nbr match with a different LASFIR; not shown.`);
     S.lumaDoc = doc; S.lumaErr = '';
     if (S.store.live) await S.store.setDoc('eskLuma', doc); else S.store.setDoc?.('eskLuma', doc);
     render();
@@ -6277,6 +6340,7 @@ const TICKS = [];
 TICKS.push(() => { if (S.loaded && S.store && !S.store.live && !S.lumaDoc && !S._lumaBusy && S.P?.length){ lumaPull(true); return; }   // demo: made-up check-ins once
   if (!S.loaded || S.mode !== 'pane' || S.provView || !S.store?.live || S.store.remote || S._lumaBusy || !S.P?.length) return;
   const t = nowMin(); if (t < 360 || t > 1170 || Date.now() - (S._lumaAt || 0) < LUMA_EVERY_MS) return;
+  if (Date.now() - (Date.parse(S.lumaDoc?.pulledAt || '') || 0) < LUMA_EVERY_MS) return;   // another pane on this workbook pulled recently
   if (!todayModel(todaySerial()).some(i => i.a.active && !i.a.cancelled && !visitGet(i.a.key)?.out)) return;
   lumaPull(true); });
 TICKS.push(() => { if (S.unsaved && S.loaded && !S._writing && !formBusy()) saveVisit().catch(() => {}); });   // saveVisit failsafe: keep retrying an unsaved visit
@@ -9214,7 +9278,7 @@ function nfyCardHTML(){
 // Settings › Luma check-in: the flow URL is a tblNotifyConfig row (LumaCheckinUrl), saved like the eligibility feed's.
 function lumaCardHTML(){
   const head = '<section class="card set-elig"><h3>Luma check-in</h3><p class="small muted set-intro">Saved on the workbook’s Settings sheet, for everyone.</p>';
-  const last = S.lumaDoc?.pulledAt ? `<p class="small muted">Last updated ${new Date(S.lumaDoc.pulledAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · ${lumaAsOf()} · ${S.lumaDoc.rows.length} visit${S.lumaDoc.rows.length === 1 ? '' : 's'} today.</p>` : '';
+  const last = S.lumaDoc?.pulledAt ? `<p class="small muted">Last updated ${new Date(S.lumaDoc.pulledAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · ${lumaAsOf()} · ${S.lumaDoc.rows.length} visit${S.lumaDoc.rows.length === 1 ? '' : 's'} today.${S.lumaDoc.off ? ` <b class="warnText">${S.lumaDoc.off} not shown: the Luma name (LASFIR) didn’t match the tracker for that MRN.</b>` : ''}</p>` : '';
   const pull = `<div class="row"><button class="btn" data-act="lumaPull">Update Luma check-in</button></div>${S.lumaErr ? `<div class="msg warn small">${esc(S.lumaErr)}</div>` : ''}`;
   if (!S.store?.live) return head + '<p class="small muted">Demo: Update Luma check-in loads made-up check-ins for today’s visits.</p>' + pull + last + '</section>';
   if (S.nfyErr) return head + '<div class="msg bad">Couldn’t read the Settings sheet. Use Try again under Teams notifications.</div></section>';
@@ -9222,7 +9286,7 @@ function lumaCardHTML(){
   if (S.nfy.missing.includes('tblNotifyConfig')) return head + '<p class="small">The URL is saved in the same Settings sheet table as the Teams flow URL. Set up Teams notifications first.</p></section>';
   const u = String(S.nfy.config[LUMA_URL_KEY] || '').trim(), ok = !!u && nfyFlowOk(u);
   return head + `<div class="set-f wide"><label class="lbl" for="lumaUrl">Luma check-in URL <span class="muted">(${ok ? 'saved, not shown' : u ? 'what’s saved isn’t a flow URL' : 'not set'})</span></label><div class="row"><input id="lumaUrl" class="fld grow" type="password" placeholder="${ok ? '•••• saved. Paste a new one to replace it' : 'https://…powerplatform.com/…'}" autocomplete="off" spellcheck="false"><button class="btn" data-act="lumaUrlSave">Save</button></div></div>
-    <p class="small muted">The HTTP URL from the ESK Luma Check-in feed flow’s trigger. While there are visits today, the tracker asks it every ${LUMA_EVERY_MS / 60000} minutes for today’s Luma checklists and shows each patient’s check-in on Today.</p>${pull}${last}</section>`;
+    <p class="small muted">The HTTP URL from the ESK Luma Check-in flow’s trigger. While there are visits today, the tracker asks it every ${LUMA_EVERY_MS / 60000} minutes; the flow reads Luma directly (nothing runs on anyone’s PC). Visits pair with Luma by MRN, or by clinician and time, and the LASFIR has to match.</p>${pull}${last}</section>`;
 }
 // Settings › Eligibility feed: the flow URL is a tblNotifyConfig row (EligibilityFeedUrl), saved and checked like WebhookUrl.
 function eligCardHTML(){
