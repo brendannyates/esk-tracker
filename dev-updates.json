@@ -1,6 +1,15 @@
 {
   "updates": [
     {
+      "id": "2026-12-11-madrs-once",
+      "date": "2026-12-11",
+      "bullets": [
+        "Changed: MADRS now shows at one visit, not at every visit until it’s collected. It’s due at the last visit before the MADRS is a month old, or the last visit before the 30-day mark ahead of the auth expiring, whichever comes first. Only visits in the week before that date count; if none is booked, it shows at the next visit after it.",
+        "Changed: a MADRS collected up to a week before the auth’s 30-day mark counts for it, so it isn’t asked for twice in one week. Patients with no MADRS on file only get the auth reminder.",
+        "Changed: MADRS chips, tasks and the Teams card say why it’s due (monthly, or auth expiring)."
+      ]
+    },
+    {
       "id": "2026-12-11-bulk-pharmacy-transfer",
       "date": "2026-12-11",
       "bullets": [
