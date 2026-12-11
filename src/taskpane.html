@@ -405,6 +405,7 @@ button.tile:hover{background:color-mix(in srgb,var(--surface2),var(--ink) 7%)}
 .lead{font-size:18px;font-weight:500;line-height:1.35;margin:0}
 .lead.late{color:var(--bad)} .lead.soon{color:var(--warn)}
 .code{font-size:30px;font-weight:600;letter-spacing:-.015em;line-height:1.1}
+.code .tdmrn{font:inherit;color:inherit;letter-spacing:0}
 .code span{margin-left:10px;font-size:17px;font-weight:500;color:var(--muted);letter-spacing:0}
 @media (max-width:899px){.code{font-size:24px}.code span{font-size:15px}}
 
@@ -6497,7 +6498,7 @@ function tdDetail(r){
   if (!r) return '<section class="card tdet"><p class="lead">No visits left to show today.</p></section>';
   const { i, a, v, key } = r, k = esc(key), mrn = esc(a.mrn), roomed = !!v && v.start != null;
   const pri = tdPrimary(r);
-  const facts = [esc(tdType(a)), `${i.inf.mg ?? '?'} mg`, `<button class="btn inline" data-act="copyMrn" data-m="${mrn}" title="Copy the MRN">MRN ${mrn}</button>`,
+  const facts = [esc(tdType(a)), `${i.inf.mg ?? '?'} mg`, v?.bay ? `Bay ${esc(v.bay)}` : bayTbdOpen(v) ? 'Bay TBD' : '',
     a.time != null ? `Booked ${fmtT(a.time)}` : 'No time booked', a.moved ? `moved from ${fmtT(a.origTime)} with ${esc(a.origRendering || 'no clinician')}` : ''].filter(Boolean).join(' · ');
   const tools = `<button class="btn ghost mute sm" data-act="patient" data-m="${mrn}">Details</button>${a.active ? `<button class="btn ghost mute sm" data-act="vEdit" data-k="${k}" title="Move to another clinician or time; fix room, bay or discharge">Edit visit</button>` : ''}${tdLateOk(i, v, nowMin()) && !v?.late ? `<button class="btn ghost mute sm" data-act="apptLate" data-k="${k}" title="Not here ${LATE_AFTER} min after the appointment: mark late and tell the provider">Patient late…</button>` : ''}${a.active && !i.adminKit && !roomed && !v?.out ? `<button class="btn ghost mute sm" data-act="apptCancel" data-k="${k}" title="Take this visit off today's list and tell the provider why">Patient cancelled…</button>` : ''}${a.active && !i.adminKit && roomed && !v?.out ? `<button class="btn ghost mute sm" data-act="apptCancel" data-k="${k}" data-np="1" title="Roomed, but the treatment won't go ahead today: tell the provider why">Not proceeding…</button>` : ''}${a.active && roomed && !v?.out ? `<button class="btn ghost mute sm" data-act="prnOpen" data-k="${k}" title="Retake vitals (time stamped) or record a PRN such as Zofran">Recheck vitals / PRN</button>` : ''}${a.active && roomed && !v?.out && typeof onVitalsSaved === 'function' ? `<button class="btn ghost mute sm" data-act="nfySend" data-k="${k}" title="Post the latest vitals to the provider’s Teams group chat now">Send to provider chat</button>` : ''}${a.active && !v?.out && vitGet(key, 'init') && pri.act !== 'vOut' ? `<button class="btn ghost mute sm" data-act="vOut" data-k="${k}" title="Start the Tx report now; it saves as you type">Draft Tx report</button>` : ''}<button class="btn ghost mute sm" data-act="noteAdd" data-k="${k}">Add note</button>`;
   const tl = `${v?.start != null ? trackHTML(key, v) : ''}${stepsHTML(i, v, pri.act)}`;
@@ -6508,7 +6509,7 @@ function tdDetail(r){
   const right = a.active && roomed && !v.out && finalDue(v) ? tdLeave(r, pri)
     : `<h3>This visit</h3>${tdFacts(r)}${a.active ? actionBullets(i) + `<div class="tsec">${checklistHTML(i)}</div>` : ''}<div class="tsec"><h3>Notes</h3>${notesHTML(a)}</div>`;
   return `<section class="card tdet" aria-label="Selected visit">
-    <div class="dhead"><div><div class="code"><button class="linkbtn tdname" data-act="patient" data-m="${mrn}" title="Open the patient view">${esc(nm(a.mrn))}</button>${v?.bay ? `<span>Bay ${esc(v.bay)}</span>` : bayTbdOpen(v) ? `<span>Bay TBD</span>` : ''}</div><div class="dfacts">${facts}</div></div><div class="dtools noprint">${tools}</div></div>
+    <div class="dhead"><div><div class="code"><button class="linkbtn tdname" data-act="patient" data-m="${mrn}" title="Open the patient view">${esc(nm(a.mrn))}</button><span><button class="linkbtn tdmrn" data-act="copyMrn" data-m="${mrn}" title="Copy the MRN">MRN ${mrn}</button></span></div><div class="dfacts">${facts}</div></div><div class="dtools noprint">${tools}</div></div>
     ${pageCols('detail', `<div class="tmainc">${left}</div>`, `<div class="tside">${right}</div>`)}</section>`;
 }
 function tdQueue(m, sel){

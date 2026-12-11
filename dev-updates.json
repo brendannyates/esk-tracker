@@ -1,6 +1,13 @@
 {
   "updates": [
     {
+      "id": "2026-12-10-card-mrn",
+      "date": "2026-12-10",
+      "bullets": [
+        "Changed: the MRN sits next to the patient code at the top of the visit card (click it to copy). The bay moved to the line below, beside the dose."
+      ]
+    },
+    {
       "id": "2026-12-10-consent-renewal",
       "date": "2026-12-10",
       "bullets": [
