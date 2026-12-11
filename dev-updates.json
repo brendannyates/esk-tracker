@@ -1,6 +1,15 @@
 {
   "updates": [
     {
+      "id": "2026-12-10-vitals-spacing",
+      "date": "2026-12-10",
+      "bullets": [
+        "Changed: BP (two boxes), pulse and O2 are the same size, with room between them; only the BP / sits close.",
+        "Changed: Enter, Space or Tab moves on from diastolic, pulse and O2. Diastolic still moves on by itself once it’s complete.",
+        "Fixed: the time boxes in the Tx report draft are full width again."
+      ]
+    },
+    {
       "id": "2026-12-10-quick-entry",
       "date": "2026-12-10",
       "bullets": [
@@ -59,7 +68,7 @@
       "id": "2026-12-10-treating-provider-witnesses",
       "date": "2026-12-10",
       "bullets": [
-                "Changed: Disposal now asks for Witness #1 (PCT) and Witness #2 (Practice Manager if on-site)."
+        "Changed: Disposal now asks for Witness #1 (PCT) and Witness #2 (Practice Manager if on-site)."
       ]
     },
     {
