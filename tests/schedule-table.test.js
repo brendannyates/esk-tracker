@@ -12,7 +12,7 @@ const CH = new Map(); { let cur = null;
     if (cur) cur.push(l);
   } }
 const chunk = n => { assert(CH.has(n), 'top-level definition not found: ' + n); return CH.get(n).join('\n'); };
-const NEED = ['MS', 'ymd', 'todaySerial', 'sDate', 'dowOf', 'isoOf', 'PS', 'fifo', 'pickBesse', 'rangeModel', 'ST_LABEL', 'SCH_ALERT', 'schAlert', 'schNotes', 'schMin', 'SCH_COLS', 'schSortOf', 'schPulledOn',
+const NEED = ['MS', 'ymd', 'todaySerial', 'sDate', 'dowOf', 'isoOf', 'PS', 'fifo', 'besseKitMg', 'pickBesse', 'rangeModel', 'ST_LABEL', 'SCH_ALERT', 'schAlert', 'schNotes', 'schMin', 'SCH_COLS', 'schSortOf', 'schPulledOn',
   'filterSort', 'sortRows', 'schNeedsAct'];
 
 const ser = (y, m, d) => Math.round(Date.UTC(y, m - 1, d) / 864e5) + 25569, N = d => ser(2026, 12, d);

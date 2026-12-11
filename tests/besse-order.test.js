@@ -12,7 +12,7 @@ const CH = new Map(); { let cur = null;
   } }
 const chunk = n => { assert(CH.has(n), 'top-level definition not found: ' + n); return CH.get(n).join('\n'); };
 const NEED = ['MS', 'ymd', 'todaySerial', 'sDate', 'dowOf', 'toSerial', 'pharmOf', 'PHX_BLANK', 'PHX_DEF', '_phc', 'phCfg', 'phIsStock',
-  'besseOrderDow', 'weeksFor', 'besseNeeds', 'besseModel', 'findHistRow', 'invBesseDone'];
+  'besseOrderDow', 'weeksFor', 'besseNeeds', 'besseKitMg', 'besseModel', 'findHistRow', 'invBesseDone'];
 
 const ser = (y, m, d) => Math.round(Date.UTC(y, m - 1, d) / 864e5) + 25569, N = d => ser(2026, 11, d);
 const iso = s => new Date((s - 25569) * 864e5).toISOString().slice(0, 10);
@@ -90,5 +90,12 @@ t('weekly reminder: a late Monday order counts as done that week, not for Friday
   const besse = hist([[N(6), 1, 3], [N(13), '', '']]); const K = [kit('', { full: false, ordered: N(9), comments: 'Besse 84 mg order' })];
   assert.strictEqual(make({ today: 10, besse, K }).invBesseDone().done, true);
   assert.strictEqual(make({ today: 13, besse, K }).invBesseDone().done, false);
+});
+t('Besse 28 mg protocol is ordered as a 56 mg kit (Besse has no 28 mg); 56 and 84 unchanged', () => {
+  const A = [ap('9000011', 9, 600, { dose: 28 }), ap('9000012', 10, 600, { dose: 56 }), ap('9000013', 11, 600, { dose: 84 }), ap('9000014', 12, 600, { dose: 70 })];
+  const m = make({ today: 6, A }).besseModel();
+  assert.strictEqual(m.rows[56].w1, 2); assert.strictEqual(m.rows[84].w1, 1);
+  assert.strictEqual(m.review.map(r => r.why).join(), 'Dose 70');
+  const r28 = m.list.find(x => x.a.mrn === '9000011'); assert.strictEqual(r28.mg, 56); assert.strictEqual(r28.proto, 28);
 });
 console.log(`\n${n} passed`);
