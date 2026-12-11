@@ -323,8 +323,8 @@ async function sendToProviderChat(data){
 //   MADRS: DUE · ...                                            when due
 //   Sent By: John C.
 // d: { provider, patient, bay, clinic, kind: 'late'|'cancel'|'bay', appt, eta, reason, what: 'cancelled'|'not proceeding', next, madrs, sentBy }
-var NFY_NOTICE_ICON = { late: '⏰', cancel: '❌', bay: '🛏️' };
-var NFY_NOTICE_TITLE = { late: '{patient} is running late for {appt}', cancel: '{patient}: {appt} visit {what}', bay: '{patient} is in Bay {bay}' };
+var NFY_NOTICE_ICON = { late: '⏰', cancel: '❌', bay: '🛏️', consent: '📝' };
+var NFY_NOTICE_TITLE = { late: '{patient} is running late for {appt}', cancel: '{patient}: {appt} visit {what}', bay: '{patient} is in Bay {bay}', consent: '{patient}: consent and protocol renewal to sign' };
 function nfyNoticeLines(d){
   var out = [{ md: nfyRender(NFY_NOTICE_TITLE[d.kind] || '{patient}', d), icon: NFY_NOTICE_ICON[d.kind] || '' }];
   if (d.kind === 'late') out.push({ runs: [nfyRun('Status: '), nfyRun('LATE', { bold: true, color: NFY_FLAG_COLOR.high }), nfyRun(d.eta ? ' · expected ' + d.eta : ' · no arrival time yet')] });
@@ -332,6 +332,7 @@ function nfyNoticeLines(d){
     out.push({ runs: [nfyRun('Status: '), nfyRun(String(d.what || 'cancelled').toUpperCase(), { bold: true, color: NFY_FLAG_COLOR.high })] });
     out.push({ facts: [['Reason', String(d.reason || 'not given')], ['Next visit', d.next || 'None booked']] });
   }
+  if (d.kind === 'consent') out.push({ runs: [nfyRun('Protocol renewed to ' + (d.exp || '—') + '. '), nfyRun('Consent form ready for provider signature at front desk.', { bold: true })] });
   var mr = nfyMadrsRuns(d.madrs); if (mr) out.push({ runs: mr });
   if (String(d.sentBy || '').trim()) out.push({ runs: [nfyRun('Sent By: ' + String(d.sentBy).trim(), { subtle: true })] });
   return out;
@@ -344,7 +345,7 @@ async function sendVisitNotice(d){
   var payload = { event: 'visit', kind: d.kind, chats: route.chats, card: nfyCard(lines, mention), message: nfyHtml(lines), mentionId: mention ? mention.id : '',
                   level: 'standard', stage: d.kind, patient: d.patient || '', bay: String(d.bay || ''), clinic: d.clinic || '', sn: '',
                   sentBy: d.sentBy || '', sentAt: now.toISOString(), source: 'ESK Tracker' };
-  var detail = d.kind === 'cancel' ? (d.what || 'cancelled') + ': ' + (d.reason || '') : d.kind === 'late' ? 'late' + (d.eta ? ', expected ' + d.eta : '') : 'bay ' + (d.bay || '');
+  var detail = d.kind === 'consent' ? 'consent: protocol renewed to ' + (d.exp || '') : d.kind === 'cancel' ? (d.what || 'cancelled') + ': ' + (d.reason || '') : d.kind === 'late' ? 'late' + (d.eta ? ', expected ' + d.eta : '') : 'bay ' + (d.bay || '');
   try { await appendNotifyLog({ provider: d.provider || '', patient: payload.patient, bay: payload.bay, stage: d.kind, vitals: detail, level: 'standard', sentBy: payload.sentBy, sentAt: payload.sentAt }); }
   catch (e) { console.warn('notify log', e); }
   try {

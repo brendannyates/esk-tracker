@@ -140,6 +140,13 @@ let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('ok', na
     await C.onVitalsSaved({ ...base, stage: 'initial', vitals: { bp: '120/80' } });
     assert(!texts(posts.at(-1).body.card).some(x => /MADRS/.test(x)));
   });
+  await t('consent notice: protocol renewed + ready for signature, always sent, logged', async () => {
+    const r = await C.sendVisitNotice({ ...base, kind: 'consent', exp: '3/10/2027' });
+    assert.strictEqual(r.ok, true);
+    const b = posts.at(-1).body; assert.strictEqual(b.kind, 'consent');
+    assert.deepStrictEqual([...texts(b.card)].slice(0, 2), ['<at>Alex Able</at> 📝 SMIJAN: consent and protocol renewal to sign', 'Protocol renewed to 3/10/2027. Consent form ready for provider signature at front desk.']);
+    const log = await C.readNotifyLogSince('2000'); assert(log.some(x => x.stage === 'consent' && /3\/10\/2027/.test(x.vitals)));
+  });
   await t('visit notices: cancel with reason + next visit, late with ETA, bay; always sent, logged, MADRS line when due', async () => {
     const k = posts.length;
     let r = await C.sendVisitNotice({ ...base, kind: 'cancel', appt: '10:00 AM', reason: 'No ride', what: 'cancelled', next: 'Tue 12/15 10:00 AM', madrs: { authExp: '12/5', expired: false, last: '' } });
