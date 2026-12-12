@@ -1,6 +1,13 @@
 {
   "updates": [
     {
+      "id": "2026-12-11-name-hover",
+      "date": "2026-12-11",
+      "bullets": [
+        "Changed: the patient name on the visit card no longer has a dotted underline. It lifts with a soft shadow when you point at it, to show it opens the patient view."
+      ]
+    },
+    {
       "id": "2026-12-11-cancel-before-vitals",
       "date": "2026-12-11",
       "bullets": [

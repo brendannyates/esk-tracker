@@ -785,7 +785,9 @@ button.doc{cursor:pointer} button.doc:hover{background:color-mix(in srgb,var(--s
 .pg-today .tact .tmedi{flex:1 1 170px;max-width:340px;min-width:0;padding:8px 10px;border:1px solid var(--line, #ddd);border-radius:10px}
 .pg-today .tact .tmedi .btn{width:auto}
 .pg-today .tact .tmedi+.btn{margin-left:auto}
-.tdname{font:inherit;color:inherit;text-decoration:underline dotted;text-underline-offset:3px;padding:0;cursor:pointer}
+.tdname{font:inherit;color:inherit;text-decoration:none;padding:0 6px;margin:0 -6px;border-radius:6px;cursor:pointer;transition:box-shadow .15s,background-color .15s}
+.tdname:hover,.tdname:focus-visible{background:var(--surface2);box-shadow:0 1px 2px rgba(16,24,20,.12),0 3px 10px -2px rgba(16,24,20,.22)}   /* clickable: lifts on hover instead of a dotted underline */
+@media (prefers-reduced-motion:reduce){.tdname{transition:none}}
 .pg-today .tfold>summary{cursor:pointer;color:var(--muted);font-size:13px;min-height:36px;display:flex;align-items:center;gap:6px;list-style:none}
 .pg-today .tfold>summary::-webkit-details-marker{display:none}
 .pg-today .tfold>summary::before{content:"▸";color:var(--faint);font-size:13px;font-weight:400}
